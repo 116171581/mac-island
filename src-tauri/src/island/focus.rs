@@ -38,13 +38,17 @@ pub fn take_island_hover_focus(app: AppHandle) -> Result<bool, String> {
     if foreground == island {
         return Ok(true);
     }
+    // Nothing to remember means nothing to hand the focus back to. On macOS the application in
+    // front can have no window at all (the desktop), and the island would then hold the keyboard
+    // until the user clicked somewhere.
+    if foreground.is_invalid() {
+        return Ok(true);
+    }
     // Gives up rather than letting set_focus force it with a synthesized Alt press.
     if !platform::window::activate_from_background(island) {
         return Ok(true);
     }
-    if !foreground.is_invalid() {
-        PREVIOUS_FOREGROUND.store(foreground.0 as isize, Ordering::SeqCst);
-    }
+    PREVIOUS_FOREGROUND.store(foreground.0 as isize, Ordering::SeqCst);
     // Already in front, so this only moves the focus into the webview.
     window.set_focus().map_err(|error| error.to_string())?;
     Ok(true)

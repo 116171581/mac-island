@@ -10,6 +10,7 @@
 
 use std::{
     collections::HashMap,
+    sync::atomic::{AtomicU32, Ordering},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -28,6 +29,7 @@ pub(crate) struct WindowInfo {
     pub(crate) number: u32,
     pub(crate) pid: i32,
     pub(crate) layer: i32,
+    /// The frame in screen coordinates: points, the space `cursor_position` reports in too.
     pub(crate) rect: RECT,
     pub(crate) title: String,
     pub(crate) onscreen: bool,
@@ -41,6 +43,17 @@ const LIST_TTL: Duration = Duration::from_millis(40);
 fn own_windows() -> &'static Mutex<HashMap<u32, usize>> {
     static OWN: OnceLock<Mutex<HashMap<u32, usize>>> = OnceLock::new();
     OWN.get_or_init(Mutex::default)
+}
+
+/// The own window this process last brought forward, 0 for none.
+///
+/// The window list never lists this process's own windows, so while the island holds the focus
+/// no list entry answers "which window is in front". Remembering the one we raised fills that
+/// gap for the focus rules (island/focus.rs), which hand the keyboard back only while the island
+/// still has it.
+fn last_own_foreground() -> &'static AtomicU32 {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    &LAST
 }
 
 /// The window list read from the system, with when it was read.
@@ -69,6 +82,41 @@ fn describe(entry: ffi::CFDictionaryRef) -> Option<WindowInfo> {
         layer: i32::try_from(layer).unwrap_or(0),
         rect: RECT { left: bounds.left(), top: bounds.top(), right: bounds.right(), bottom: bounds.bottom() },
         title,
+        onscreen,
+    })
+}
+
+/// One of this process's own windows, described by AppKit.
+///
+/// The window list cannot describe them: `CGWindowListCreateDescriptionFromArray` answers with
+/// an empty array for this process (macOS 26), so every read said "no such window" — the island
+/// then believed it was invisible, kept the cursor passed through, and never got a mouse event.
+/// `NSWindow` has the same two answers, with no list to build.
+fn own_info(number: u32) -> Option<WindowInfo> {
+    let pointer = own_windows().lock().ok().and_then(|map| map.get(&number).copied())?;
+    if pointer == 0 {
+        return None;
+    }
+    let object = pointer as *mut objc2::runtime::AnyObject;
+    // SAFETY: `object` is this process's live NSWindow, remembered in `own_windows`; `frame`
+    // returns `NSRect` by value and `isVisible` a plain boolean, and neither borrows anything.
+    let (frame, onscreen): (ffi::CGRect, bool) =
+        unsafe { (objc2::msg_send![object, frame], objc2::msg_send![object, isVisible]) };
+    // AppKit counts y upwards from the bottom of the main screen, Core Graphics downwards from
+    // its top: the frame arrives with the other origin.
+    let main_height = ffi::main_display_height()?;
+    let frame = ffi::CGRect::new(
+        frame.origin.x,
+        main_height - (frame.origin.y + frame.size.height),
+        frame.size.width,
+        frame.size.height,
+    );
+    Some(WindowInfo {
+        number,
+        pid: std::process::id() as i32,
+        layer: 0,
+        rect: RECT { left: frame.left(), top: frame.top(), right: frame.right(), bottom: frame.bottom() },
+        title: String::new(),
         onscreen,
     })
 }
@@ -144,11 +192,12 @@ pub(crate) fn cached_list() -> Vec<WindowInfo> {
     system_list()
 }
 
-/// Where the given window is now, own windows through the cached list.
+/// Where the given window is now, own windows straight from AppKit.
 fn info(window: HWND) -> Option<WindowInfo> {
     let number = window.number()?;
     if own_windows().lock().is_ok_and(|map| map.contains_key(&number)) {
-        return lookup(number);
+        // A window whose `NSWindow` is gone (still being torn down) keeps the list's answer.
+        return own_info(number).or_else(|| lookup(number));
     }
     cached_list().into_iter().find(|entry| entry.number == number)
 }
@@ -248,7 +297,7 @@ pub(crate) fn show_async(window: HWND) {
     activate_pid(info.pid);
 }
 
-/// The window's frame, in screen coordinates.
+/// The window's frame, in screen coordinates (points).
 pub(crate) fn window_rect(window: HWND) -> Option<RECT> {
     info(window).map(|info| info.rect)
 }
@@ -307,6 +356,14 @@ pub(crate) fn foreground_window() -> HWND {
     let Some(pid) = frontmost_pid() else {
         return HWND::default();
     };
+    // This process's own windows never appear in the list; the one we last raised is the answer
+    // while the focus is ours.
+    if pid == std::process::id() as i32 {
+        let own = last_own_foreground().load(Ordering::SeqCst);
+        if own != 0 {
+            return HWND::from_number(own);
+        }
+    }
     for window in cached_list() {
         if window.pid == pid && window.layer == 0 {
             return HWND::from_number(window.number);
@@ -347,8 +404,11 @@ pub(crate) fn activate_pid(pid: i32) -> bool {
     let Some(class) = objc::class("NSRunningApplication") else {
         return false;
     };
-    // SAFETY: `runningApplicationWithProcessId:` returns an application or nil.
-    let app: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![class, runningApplicationWithProcessId: pid] };
+    // SAFETY: `runningApplicationWithProcessIdentifier:` returns an application or nil. The
+    // shorter `...ProcessId:` spelling is not a selector at all: AppKit answers it with an
+    // unrecognized-selector exception, which takes the whole process down.
+    let app: *mut objc2::runtime::AnyObject =
+        unsafe { objc2::msg_send![class, runningApplicationWithProcessIdentifier: pid] };
     if app.is_null() {
         return false;
     }
@@ -360,7 +420,13 @@ pub(crate) fn activate_pid(pid: i32) -> bool {
 
 /// Brings the window's application (and so the window) to the front.
 pub(crate) fn bring_to_foreground(window: HWND) -> bool {
-    info(window).is_some_and(|info| activate_pid(info.pid))
+    let Some(info) = info(window) else {
+        return false;
+    };
+    let own = info.pid == std::process::id() as i32;
+    let number = window.number().unwrap_or(0);
+    last_own_foreground().store(if own { number } else { 0 }, Ordering::SeqCst);
+    activate_pid(info.pid)
 }
 
 /// Same as [`bring_to_foreground`]: macOS has no foreground lock to talk past.
@@ -436,7 +502,7 @@ pub(crate) fn set_dark_title_bar(window: HWND, dark: bool) -> bool {
     true
 }
 
-/// Every display's bounds, in screen coordinates.
+/// Every display's bounds, in screen coordinates (points).
 pub(crate) fn displays() -> Vec<RECT> {
     ffi::active_displays()
         .into_iter()

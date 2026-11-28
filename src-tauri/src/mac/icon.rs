@@ -1,7 +1,5 @@
 //! Application and document icons, through the workspace's icon lookup.
 
-use objc2::encode::Encoding;
-use objc2::Encode as _;
 use objc2::runtime::AnyObject;
 
 use super::ffi::{self, CGImageRef, CGRect};
@@ -93,23 +91,6 @@ fn scaled(bitmap: CGImageRef) -> Option<IconPixels> {
         rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
     }
     Some(IconPixels { width: ICON_SIZE, height: ICON_SIZE, rgba })
-}
-
-// SAFETY: `CGRect` has the layout of the Objective-C struct of the same name, which is what
-// `CGImageForProposedRect:` takes a pointer to.
-unsafe impl objc2::Encode for CGRect {
-    const ENCODING: Encoding = Encoding::Struct(
-        "CGRect",
-        &[
-            Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]),
-            Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]),
-        ],
-    );
-}
-
-// SAFETY: a pointer to that struct is encoded as a pointer to it.
-unsafe impl objc2::RefEncode for CGRect {
-    const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
 }
 
 /// The extra-large icon a program file carries, or `None` when there is none.

@@ -67,6 +67,25 @@ impl CGRect {
     }
 }
 
+// SAFETY: on 64-bit macOS `NSRect` is `CGRect`, a `{CGPoint=dd}{CGSize=dd}` structure; the
+// encoding says exactly that, which is all `msg_send!` needs to pass or return one.
+unsafe impl objc2::Encode for CGRect {
+    const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Struct(
+        "CGRect",
+        &[
+            objc2::encode::Encoding::Struct("CGPoint", &[objc2::encode::Encoding::Double, objc2::encode::Encoding::Double]),
+            objc2::encode::Encoding::Struct("CGSize", &[objc2::encode::Encoding::Double, objc2::encode::Encoding::Double]),
+        ],
+    );
+}
+
+// SAFETY: a pointer to that struct is encoded as a pointer to it, which is what
+// `CGImageForProposedRect:` and friends take.
+unsafe impl objc2::RefEncode for CGRect {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&<Self as objc2::Encode>::ENCODING);
+}
+
 /// `kCGWindowListOptionOnScreenOnly`.
 pub(crate) const LIST_ON_SCREEN_ONLY: u32 = 1 << 0;
 /// `kCGWindowListOptionOnScreenBelowWindow`: everything on screen behind one window.
@@ -462,6 +481,16 @@ pub(crate) fn display_for_point(x: f64, y: f64) -> Option<(CGDirectDisplayID, CG
     }
     // SAFETY: `display` was written by the call above.
     Some((display, unsafe { CGDisplayBounds(display) }))
+}
+
+/// The main display's height in points. AppKit measures y upwards from its bottom edge,
+/// Core Graphics downwards from its top, and this height is what joins the two origins.
+pub(crate) fn main_display_height() -> Option<f64> {
+    // SAFETY: a plain display query; the main display always exists.
+    let display = unsafe { CGMainDisplayID() };
+    // SAFETY: the same query, for the live display id above.
+    let bounds = unsafe { CGDisplayBounds(display) };
+    (bounds.size.height > 0.0).then_some(bounds.size.height)
 }
 
 /// The display holding the given rectangle's centre.
