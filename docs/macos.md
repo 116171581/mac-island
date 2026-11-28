@@ -1,0 +1,69 @@
+# macOS 支持 / macOS Support
+
+同一套代码在 macOS 上构建运行：前端（React 19 + Vite）与 Tauri 2 外壳不变，原生层从
+`src-tauri/src/win32/` 换成 `src-tauri/src/mac/`，其余模块只通过 `crate::platform::*`
+调用系统能力，因此功能与设置项保持原样。
+
+The same codebase builds and runs on macOS. The frontend (React 19 + Vite) and the Tauri 2
+shell are unchanged; the native layer swaps `src-tauri/src/win32/` for
+`src-tauri/src/mac/`, and every other module reaches the system only through
+`crate::platform::*`, so features and settings stay as they are.
+
+## 构建与安装 / Build and install
+
+```bash
+pnpm install
+pnpm check                                  # 类型检查 + ESLint + 行数 + 单元测试
+cargo test --manifest-path src-tauri/Cargo.toml
+pnpm tauri build                            # 生成 .app 与 .dmg
+```
+
+产物在 `src-tauri/target/release/bundle/`：`macos/fly-island.app` 与
+`dmg/fly-island_<版本>_<架构>.dmg`。
+
+The bundles land in `src-tauri/target/release/bundle/`: `macos/fly-island.app` and
+`dmg/fly-island_<version>_<arch>.dmg`.
+
+`pnpm tauri build` 打包 DMG 时会用 AppleScript 让 Finder 摆好图标；脚本环境里没有
+Finder 自动化权限时这一步会失败，改用仓库里生成的脚本跳过即可（`--skip-jenkins`，
+DMG 内容与可用性不受影响）：
+
+The DMG step resizes the Finder window through AppleScript. Where Finder automation is not
+available it fails; rerun the generated script with `--skip-jenkins`, which produces the
+same usable image:
+
+```bash
+cd src-tauri/target/release/bundle/dmg
+./bundle_dmg.sh --skip-jenkins --volname "fly-island" --icon "fly-island.app" 180 210 \
+  --app-drop-link 480 210 --window-size 660 420 --hide-extension "fly-island.app" \
+  "fly-island_3.4.3_aarch64.dmg" "../macos/fly-island.app"
+```
+
+## 权限 / Permissions
+
+- **屏幕录制（必须，仅截图与玻璃材质需要）**：抓屏走 `CGWindowListCreateImage`，
+  没有这项权限时只能拿到壁纸。第一次点「立即截图」时系统会弹窗，允许后在
+  系统设置 → 隐私与安全性 → 屏幕录制里打开 fly-island 并重启应用即可；也可以在那里
+  用「+」手动添加 `/Applications/fly-island.app`。
+- 辅助功能不需要：媒体控制走系统 MediaRemote，快捷键用 Carbon 的全局热键。
+- **Apple 事件**：读取 Apple Music 歌词时系统会询问，按提示允许。
+
+Screen Recording is required for screenshots and the glass material; macOS asks for it on
+the first capture (allow it, then restart the app). Accessibility is not needed: media
+control uses MediaRemote and hotkeys use Carbon. Apple Events are requested when Apple
+Music lyrics are read.
+
+## 与 Windows 版的差异 / Differences from the Windows build
+
+以下 Windows 原生集成没有 macOS 实现，插件市场与设置页里对应入口会自动隐藏
+（`src-tauri/src/windows_only_stubs.rs` 与 `src/features/plugins/native/platformSupport.ts`）：
+
+- QQ 通知、微信提醒、Telegram 桌面端通知
+- 钉钉 / 飞书 / 企业微信的窗口提醒与专注状态
+- 网易云音乐进度插件（InfLink / BetterNCM 注入式插件）、设备电量插件（Windows 桥接程序）
+- 截图插件的可选识别模型包（macOS 用系统 Vision 识别，无需下载）
+
+The Windows-only integrations above have no macOS counterpart, so their market cards and
+settings entries hide themselves. Everything else — 待办、笔记、剪贴板历史、文件中转、
+待办计时、AI 会话状态与额度、邮件（IMAP）、翻译、外观与预设、托盘、开机自启、配置导入导出、
+音乐控制与歌词、天气时钟、截图与贴纸、护眼提醒、Agent 审批 — runs on macOS.
