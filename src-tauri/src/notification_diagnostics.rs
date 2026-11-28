@@ -28,9 +28,16 @@ fn integration_state() -> (Value, Value) {
     )
 }
 
-/// macOS does not run the China-market integrations, so the report records that
-/// they are absent instead of a state.
-#[cfg(not(windows))]
+/// macOS reads both integrations from Notification Center; the report records their two states
+/// together, since one database answers for QQ and WeChat alike.
+#[cfg(target_os = "macos")]
+fn integration_state() -> (Value, Value) {
+    let state = crate::notifications_mac::diagnostic_state();
+    (state["qq"].clone(), state["wechat"].clone())
+}
+
+/// Anywhere else the China-market integrations are absent, and the report records that.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn integration_state() -> (Value, Value) {
     (json!({ "platform": "macos" }), json!({ "platform": "macos" }))
 }

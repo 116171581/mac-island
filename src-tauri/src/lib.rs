@@ -40,6 +40,11 @@ mod telegram_notifications;
 #[cfg(windows)]
 mod wechat_reminders;
 
+// macOS talks to the same two integrations through Notification Center instead of live toasts
+// and windows: same commands, same events, same snapshots (notifications_mac).
+#[cfg(target_os = "macos")]
+mod notifications_mac;
+
 // The Windows-only integrations contribute no commands on macOS; the stub module
 // keeps the one `generate_handler!` list identical on both platforms.
 #[cfg(not(windows))]
@@ -146,6 +151,10 @@ pub fn run() {
             if let Err(error) = wechat_reminders::init(app.handle()) {
                 eprintln!("failed to initialize WeChat reminders: {error}");
             }
+            #[cfg(target_os = "macos")]
+            if let Err(error) = notifications_mac::init(app.handle()) {
+                eprintln!("failed to initialize macOS message reminders: {error}");
+            }
             #[cfg(windows)]
             if let Err(error) = office_im::init(app.handle()) {
                 eprintln!("failed to initialize office reminders: {error}");
@@ -189,6 +198,7 @@ pub fn run() {
             file_shelf;
             mail;
             wechat_reminders;
+            notifications_mac;
             office_im;
             qq_notifications;
             telegram_notifications;
@@ -221,6 +231,8 @@ pub fn run() {
                     agent_approval::shutdown();
                     #[cfg(windows)]
                     wechat_reminders::shutdown();
+                    #[cfg(target_os = "macos")]
+                    notifications_mac::shutdown();
                     plugin_host::shutdown(handle);
                 }
             })

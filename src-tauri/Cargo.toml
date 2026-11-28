@@ -68,6 +68,8 @@ ndarray = "0.16"
 objc2 = "0.6"
 objc2-core-foundation = "0.3"
 objc2-foundation = "0.3"
+# Delivered notifications from Notification Center are binary property lists (notifications_mac).
+plist = "1"
 # The optional PaddleOCR engine runs on the same ONNX Runtime entry points on macOS;
 # the runtime dylib is loaded from the resource pack or the user's environment.
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "ndarray"] }

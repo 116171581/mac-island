@@ -11,11 +11,15 @@ export type SettingsMessageSourcesText = {
   gameNoticeSeconds: string;
   qqTitle: string;
   qqHint: string;
+  /** macOS reads the notifications macOS delivered, instead of the Windows toast listener. */
+  qqHintMac: string;
   telegramReceive: string;
   telegramHint: string;
   telegramAccess: string;
   wechatTitle: string;
   wechatHint: string;
+  /** macOS reads the notifications macOS delivered, instead of the WeChat window. */
+  wechatHintMac: string;
   autoCopyOtp: string;
 };
 
@@ -33,11 +37,13 @@ export const zhCN: SettingsMessageSourcesText = {
   autoCopyOtp: "自动复制验证码",
   qqTitle: "QQ 通知",
   qqHint: "通过 Windows 通知读取 QQ 消息的标题和预览，只保留在本次运行的内存中。需要 QQ 已登录并开启系统通知。",
+  qqHintMac: "读取 macOS 通知中心里 QQ 已经送达的通知，只保留在本次运行的内存中。需要 QQ 已登录并开启系统通知，并给 Fly Island 授予「完全磁盘访问权限」。",
   telegramReceive: "接收 TG 通知",
   telegramHint: "在 Telegram Desktop 的「通知和声音」中开启桌面通知并使用 Windows 通知。点击小岛里的消息可打开对应对话，通知内容只保留在内存中。",
   telegramAccess: "Windows 通知访问权限",
   wechatTitle: "微信提醒",
   wechatHint: "监听电脑版微信任务栏提醒；开启消息摘要后只读取普通联系人、群聊和文件传输助手，不展示公众号、订阅号、服务号等官方账号。需要微信保持登录。",
+  wechatHintMac: "读取 macOS 通知中心里微信已经送达的通知，只保留在本机内存中：不读取、也不修改微信进程。需要微信保持登录并开启系统通知。",
 };
 
 export const en: SettingsMessageSourcesText = {
@@ -54,9 +60,11 @@ export const en: SettingsMessageSourcesText = {
   autoCopyOtp: "Auto-copy verification codes",
   qqTitle: "QQ notifications",
   qqHint: "Reads the title and preview of QQ messages from Windows notifications and keeps them in memory for this run only. QQ must be signed in with system notifications on.",
+  qqHintMac: "Reads the QQ notifications macOS already delivered in Notification Center and keeps them in memory for this run only. QQ must be signed in with system notifications on, and Fly Island needs Full Disk Access.",
   telegramReceive: "Receive TG notifications",
   telegramHint: "In Telegram Desktop under Notifications and Sounds, enable desktop notifications and use Windows notifications. Click an island notification to open its chat. Previews are kept in memory.",
   telegramAccess: "Windows notification access",
   wechatTitle: "WeChat reminders",
   wechatHint: "Watches WeChat desktop taskbar reminders; with message previews on, it reads only contacts, group chats and File Transfer Assistant and hides official accounts such as public and service accounts. WeChat must stay signed in.",
+  wechatHintMac: "Reads the WeChat notifications macOS already delivered in Notification Center, in memory for this run only: nothing is read from or written to WeChat itself. WeChat must stay signed in with system notifications on.",
 };

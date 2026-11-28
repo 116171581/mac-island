@@ -6,6 +6,9 @@ export type QqText = {
   resume: string;
   allow: string;
   allowLabel: string;
+  /** macOS: the settings row and its button while Full Disk Access is missing. */
+  allowLabelMac: string;
+  settingsMac: string;
   grant: string;
   settings: string;
   retry: string;
@@ -34,6 +37,8 @@ export const zhCN: QqText = {
   resume: "接收 QQ 通知",
   allow: "允许通知访问",
   allowLabel: "允许 QQ 通知访问",
+  allowLabelMac: "允许读取系统通知",
+  settingsMac: "打开「完全磁盘访问权限」设置",
   grant: "授权",
   settings: "打开 Windows 通知设置",
   retry: "重试授权",
@@ -62,6 +67,8 @@ export const en: QqText = {
   resume: "Receive QQ notifications",
   allow: "Allow notification access",
   allowLabel: "Allow access to QQ notifications",
+  allowLabelMac: "Allow reading system notifications",
+  settingsMac: "Open Full Disk Access settings",
   grant: "Allow",
   settings: "Open Windows notification settings",
   retry: "Retry authorization",

@@ -14,6 +14,10 @@ export type WechatText = {
   showPreview: string;
   previewHint: string;
   previewRisk: string;
+  /** macOS reads the notifications macOS already delivered; nothing is injected into WeChat. */
+  previewHintMac: string;
+  previewRiskMac: string;
+  previewStatusMac: Record<"off" | "waiting" | "ready" | "tray" | "unsupported" | "unavailable", string>;
   hideMinimizedTaskbar: string;
   hideMinimizedTaskbarHint: string;
   previewStatus: Record<"off" | "waiting" | "ready" | "tray" | "unsupported" | "unavailable", string>;
@@ -44,6 +48,16 @@ export const zhCN: WechatText = {
   showPreview: "显示联系人和消息内容",
   previewHint: "将微信留在「聊天」页。摘要只显示普通联系人、群聊和文件传输助手，公众号、订阅号、服务号等官方账号会被过滤；点右上角「×」收起后仍可收到摘要，内容只保存在本机内存中。",
   previewRisk: "这是非官方功能，会临时修改微信进程中的辅助功能标志，可能导致客户端异常、升级后失效或触发微信账号限制。",
+  previewHintMac: "读取 macOS 通知中心里微信已经送达的通知，内容只保留在本机内存中。需要给 Fly Island 授予「完全磁盘访问权限」并重新启动应用。",
+  previewRiskMac: "只读 macOS 已经送达的通知：不注入微信、不改微信进程，也不碰账号，因此没有封号风险。",
+  previewStatusMac: {
+    off: "消息内容显示已关闭。",
+    waiting: "正在连接 macOS 通知中心。",
+    ready: "已连接 macOS 通知中心。",
+    tray: "已连接 macOS 通知中心。",
+    unsupported: "当前系统读不到通知内容，普通提醒仍可接收。",
+    unavailable: "暂时读不到系统通知：请授予「完全磁盘访问权限」后重新启动应用。",
+  },
   hideMinimizedTaskbar: "最小化时隐藏微信任务栏图标",
   hideMinimizedTaskbarHint: "用「−」最小化微信后隐藏任务栏图标，同时保留消息摘要。",
   previewStatus: {
@@ -81,6 +95,16 @@ export const en: WechatText = {
   showPreview: "Show contacts and message content",
   previewHint: "Leave WeChat on Chats. Previews show contacts, group chats and File Transfer Assistant only; public and service accounts are filtered out. They remain available after you click Close (×) and stay in memory on this device.",
   previewRisk: "This unofficial feature temporarily changes an accessibility flag in the WeChat process. It may affect client stability, stop working after an update, or trigger WeChat account restrictions.",
+  previewHintMac: "Reads the WeChat notifications macOS already delivered in Notification Center; they stay in memory for this run. Fly Island needs Full Disk Access, then a restart.",
+  previewRiskMac: "Read-only: it reads notifications macOS already delivered, never injects into WeChat, and never touches the account, so there is no ban risk.",
+  previewStatusMac: {
+    off: "Message content is off.",
+    waiting: "Connecting to Notification Center.",
+    ready: "Connected to Notification Center.",
+    tray: "Connected to Notification Center.",
+    unsupported: "This system does not expose notification content; plain reminders still arrive.",
+    unavailable: "Notification Center cannot be read yet: grant Full Disk Access and restart the app.",
+  },
   hideMinimizedTaskbar: "Hide the WeChat taskbar button when minimized",
   hideMinimizedTaskbarHint: "Click Minimize (−) in WeChat to hide its taskbar button and keep message previews available.",
   previewStatus: {

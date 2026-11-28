@@ -15,7 +15,7 @@ import { MailConnectForm } from "../../features/messages/mail/MailConnectForm";
 import { MAX_MAIL_ACCOUNTS } from "../../features/messages/mail/mailAccounts";
 import { loadMailAccounts } from "../../features/messages/mail/storage";
 import { useMailAccounts } from "../../features/messages/mail/useMailAccounts";
-import { IS_WINDOWS } from "../../features/platform.ts";
+import { IS_MACOS, IS_WINDOWS } from "../../features/platform.ts";
 import type { QQNotificationsController } from "../../features/messages/qq-notifications/QQNotifications";
 import type { WeChatRemindersController } from "../../features/messages/wechat/WeChatReminders";
 import { useTranslation } from "../../i18n";
@@ -40,7 +40,7 @@ export function MessagesSettingsPage({
   const labels = t.settings.messageSources;
   const { snapshot: wechat, actionError, setEnabled, setPreviewEnabled, setHideMinimizedTaskbar } = wechatReminders;
   const wechatHint = wechat.previewEnabled && wechat.enabled
-    ? t.wechat.previewStatus[wechat.previewStatus] || labels.wechatHint
+    ? (IS_MACOS ? t.wechat.previewStatusMac : t.wechat.previewStatus)[wechat.previewStatus] || labels.wechatHint
     : labels.wechatHint;
 
   return (
@@ -53,10 +53,10 @@ export function MessagesSettingsPage({
           onChange={(messagePreviewSeconds) => onSettingsChange({ ...settings, messagePreviewSeconds })} />
         <NoticeRows settings={settings} onSettingsChange={onSettingsChange} />
       </SettingsGroup>
-      {/* QQ 与微信提醒读的是 Windows 的窗口和通知接口，macOS 构建里没有这两项（见 src-tauri/src/windows_only_stubs.rs）。 */}
-      {IS_WINDOWS && <>
-      <QQGroup controller={qqNotifications} title={labels.qqTitle} hint={labels.qqHint} />
-      <SettingsGroup title={labels.wechatTitle} footer={<Problem error={actionError || wechat.error} hint={wechatHint} />}>
+      {/* Windows reads live toasts and the WeChat window; macOS reads the notifications macOS
+          already delivered (src-tauri/src/notifications_mac). The wire contract is the same. */}
+      <QQGroup controller={qqNotifications} title={labels.qqTitle} hint={IS_MACOS ? labels.qqHintMac : labels.qqHint} />
+      <SettingsGroup title={labels.wechatTitle} footer={<Problem error={actionError || wechat.error} hint={IS_MACOS ? labels.wechatHintMac : wechatHint} />}>
         <SettingsToggleRow
           title={t.wechat.receive}
           checked={wechat.enabled}
@@ -66,13 +66,13 @@ export function MessagesSettingsPage({
           <SettingsToggleRow
             title={t.wechat.showPreview}
             description={
-              <>{t.wechat.previewHint}<span className="messages-settings__wechat-risk">{t.wechat.previewRisk}</span></>
+              <>{IS_MACOS ? t.wechat.previewHintMac : t.wechat.previewHint}<span className="messages-settings__wechat-risk">{IS_MACOS ? t.wechat.previewRiskMac : t.wechat.previewRisk}</span></>
             }
             checked={wechat.previewEnabled}
             onChange={(enabled) => void setPreviewEnabled(enabled)}
           />
         )}
-        {wechat.enabled && wechat.previewEnabled && (
+        {IS_WINDOWS && wechat.enabled && wechat.previewEnabled && (
           <SettingsToggleRow
             title={t.wechat.hideMinimizedTaskbar}
             description={t.wechat.hideMinimizedTaskbarHint}
@@ -81,7 +81,6 @@ export function MessagesSettingsPage({
           />
         )}
       </SettingsGroup>
-      </>}
       <MailGroups settings={settings} onSettingsChange={onSettingsChange} />
       <PluginPageGroups page="messages"
         renderNative={(id) => id === "telegram" ? <TelegramSettingsGroup /> : <OfficeImSettingsGroup id={id} />} />
@@ -125,19 +124,22 @@ function QQGroup({ controller, title, hint }: { controller: QQNotificationsContr
   const { snapshot, busy, actionError, setEnabled, requestAccess, openSettings } = controller;
   const needsAccess = snapshot.enabled && (snapshot.status === "permissionRequired" || snapshot.status === "permissionDenied");
   const error = actionError || snapshot.error || (needsAccess ? t.qq.status[snapshot.status] : null);
+  // Windows asks the system for notification access; macOS has no prompt to show, so the button
+  // opens the Full Disk Access pane where the app has to be ticked (and then the app restarted).
+  const settingsButton = IS_MACOS || snapshot.status === "permissionDenied";
 
   return (
     <SettingsGroup title={title} footer={<Problem error={error} hint={hint} />}>
       <SettingsToggleRow title={t.qq.receive} checked={snapshot.enabled} onChange={(enabled) => void setEnabled(enabled)} />
       {needsAccess && (
         <SettingsRow
-          title={t.qq.allowLabel}
+          title={IS_MACOS ? t.qq.allowLabelMac : t.qq.allowLabel}
           indent
           control={
-            snapshot.status === "permissionRequired" ? (
-              <SettingsLinkButton disabled={busy} onClick={() => void requestAccess()}>{t.qq.grant}</SettingsLinkButton>
+            settingsButton ? (
+              <SettingsLinkButton disabled={busy} onClick={() => void openSettings()}>{IS_MACOS ? t.qq.settingsMac : t.qq.settings}</SettingsLinkButton>
             ) : (
-              <SettingsLinkButton disabled={busy} onClick={() => void openSettings()}>{t.qq.settings}</SettingsLinkButton>
+              <SettingsLinkButton disabled={busy} onClick={() => void requestAccess()}>{t.qq.grant}</SettingsLinkButton>
             )
           }
         />

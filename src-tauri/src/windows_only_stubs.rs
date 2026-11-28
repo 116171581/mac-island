@@ -24,6 +24,13 @@ pub(crate) mod qq_notifications {
     pub(crate) use super::empty_tauri_commands as tauri_commands;
 }
 
+// macOS answers for QQ and WeChat itself (`notifications_mac`), so only the other targets fall
+// back to an empty command list here.
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod notifications_mac {
+    pub(crate) use super::empty_tauri_commands as tauri_commands;
+}
+
 pub(crate) mod telegram_notifications {
     pub(crate) use super::empty_tauri_commands as tauri_commands;
 }

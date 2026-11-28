@@ -60,7 +60,7 @@ Music lyrics are read.
 以下 Windows 原生集成没有 macOS 实现，插件市场与设置页里对应入口会自动隐藏
 （`src-tauri/src/windows_only_stubs.rs` 与 `src/features/plugins/native/platformSupport.ts`）：
 
-- QQ 通知、微信提醒、Telegram 桌面端通知
+- Telegram 桌面端通知
 - 钉钉 / 飞书 / 企业微信的窗口提醒与专注状态
 - 网易云音乐进度插件（InfLink / BetterNCM 注入式插件）、设备电量插件（Windows 桥接程序）
 - 截图插件的可选识别模型包（macOS 用系统 Vision 识别，无需下载）
@@ -69,6 +69,22 @@ The Windows-only integrations above have no macOS counterpart, so their market c
 settings entries hide themselves. Everything else — 待办、笔记、剪贴板历史、文件中转、
 待办计时、AI 会话状态与额度、邮件（IMAP）、翻译、外观与预设、托盘、开机自启、配置导入导出、
 音乐控制与歌词、天气时钟、截图与贴纸、护眼提醒、Agent 审批 — runs on macOS.
+
+### QQ 通知与微信提醒 / QQ and WeChat reminders
+
+macOS 上这两个功能读的是 **系统通知中心**：QQ 和微信自己把通知交给 macOS，岛再读一份
+已经送达的记录（`~/Library/Group Containers/group.com.apple.usernoted/db2/db`，只读打开、
+只解码系统写的二进制 plist）。岛不注入、不读写微信或 QQ 进程，也不碰它们的文件与账号，
+所以没有账号风险；代价是首次使用需要在 **系统设置 → 隐私与安全性 → 完全磁盘访问权限** 里
+勾选 Fly Island 并重新启动应用（授权前设置页会给出提示和直达按钮）。命令名、事件名和快照
+字段与 Windows 版完全一致，前端不需要平台分支；「最小化时隐藏微信任务栏图标」是 Windows
+专有项，macOS 上不显示，岛内点「打开会话」只是把微信切到前台（不驱动微信界面）。
+
+On macOS both integrations read the notifications macOS itself already delivered, from the
+Notification Center database, opened read-only. Nothing is injected into QQ or WeChat and neither
+app nor its files are touched, so there is no account risk; the app needs Full Disk Access (System
+Settings → Privacy & Security) and a restart before messages can be read. Commands, events and
+snapshot fields match the Windows build, so the frontend has no platform branch.
 
 ### 岛的落点 / Where the island sits
 
