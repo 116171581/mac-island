@@ -195,10 +195,9 @@ impl IslandWindowState {
     }
 
     pub(super) fn can_start_drag(self) -> bool {
-        matches!(self.mode, IslandMode::Collapsed)
-            && !self.is_tucked
-            && !self.is_dragging
-            && !self.position_locked
+        // Both shapes drag: the collapsed bar takes the cursor first wherever the hover
+        // expansion is on, and the open panel is dragged by its header.
+        !self.is_tucked && !self.is_dragging && !self.position_locked
     }
 
     /// How much the corner radius setting enlarges or shrinks the default radii.

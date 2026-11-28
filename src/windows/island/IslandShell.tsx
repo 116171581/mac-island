@@ -372,6 +372,7 @@ export function IslandShell({
               onResetPosition={onResetPosition}
               minimizesToTray={minimizesToTray}
               onMinimize={onMinimize}
+              onWindowDragStart={onWindowDragStart}
             />
             <div ref={contentRef} className="island__content">{children}</div>
           </div>

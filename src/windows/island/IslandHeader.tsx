@@ -13,6 +13,7 @@ import { PLUGIN_PANEL_ICONS } from "../../features/plugins/panel";
 import { useLocale, useTranslation } from "../../i18n";
 import { isPageEnabled, type IslandFeatures } from "./features";
 import type { IslandPage } from "./types";
+import { useWindowDragGesture } from "./useWindowDragGesture";
 import "./IslandHeader.css";
 import "./IslandUpdateDot.css";
 
@@ -43,6 +44,8 @@ type IslandHeaderProps = {
   /** False when minimizing tucks the island to the top edge instead. */
   minimizesToTray: boolean;
   onMinimize: () => void;
+  /** Pressing the header and moving drags the island, like the collapsed bar. */
+  onWindowDragStart: () => void;
 };
 
 function IslandHeaderAgent({ style, enabled, active, state, statusLabel, onOpen }: {
@@ -119,6 +122,7 @@ export function IslandHeader({
   onResetPosition,
   minimizesToTray,
   onMinimize,
+  onWindowDragStart,
 }: IslandHeaderProps) {
   const t = useTranslation();
   const { locale } = useLocale();
@@ -149,6 +153,8 @@ export function IslandHeader({
   const { containerRef: dotsRef, itemProps: dotProps, draggingId: draggingDot, wasDragged: wasDotDragged } =
     usePointerReorder(dots, reorderDots, "x", labeled ? "midpoint" : "edge");
   const labelRowProps = usePageButtonLabels(dotsRef, labeled, page);
+  const { didDragRef, prepareWindowDrag, handleWindowDragMove, cancelWindowDrag } =
+    useWindowDragGesture(false, onWindowDragStart);
 
   const agent = (
     <IslandHeaderAgent
@@ -172,20 +178,42 @@ export function IslandHeader({
       className="island__collapse-target"
       type="button"
       aria-label={t.island.collapseIsland}
-      data-window-drag="false"
-      onClick={onCollapse}
+      // The island is dragged from here as well as from the header's free space. The button
+      // keeps the pointer for itself: a capture on the header would take the following click
+      // away from it, and a plain press has to keep collapsing the island.
+      onPointerDown={(event) => {
+        prepareWindowDrag(event);
+        event.stopPropagation();
+      }}
+      onPointerMove={handleWindowDragMove}
+      onPointerUp={cancelWindowDrag}
+      onPointerCancel={cancelWindowDrag}
+      onClick={(event) => {
+        // Pressing and moving here drags the island instead of collapsing it.
+        if (event.detail !== 0 && didDragRef.current) return;
+        onCollapse();
+      }}
     />
   );
 
   return (
-    <header className={labeled ? "island__header island__header--icon-label" : "island__header"}>
+    <header
+      className={labeled ? "island__header island__header--icon-label" : "island__header"}
+      onPointerDown={prepareWindowDrag}
+      onPointerMove={handleWindowDragMove}
+      onPointerUp={cancelWindowDrag}
+      onPointerCancel={cancelWindowDrag}
+    >
       {!labeled && title}
       <div
         className={labeled ? "editor-dots editor-dots--icon-label" : "editor-dots"}
         aria-label={t.island.editor}
+        data-window-drag-vertical=""
         {...labelRowProps}
         ref={(node) => { dotsRef.current = node; }}
       >
+        {/* A press on these page buttons drags the island when the pointer travels up or down
+            (useWindowDragGesture); sideways travel keeps reordering the row. */}
         {agentInRow && agent}
         {labeled && (!agentInRow || showTitle) && title}
         {dots.map((dot) => {
