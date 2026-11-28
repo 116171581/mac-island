@@ -101,7 +101,7 @@ pub(crate) fn build_tray(app: &App) -> tauri::Result<()> {
         language: Language::Chinese, shown: true, visibility: Visibility::default(),
     }) });
 
-    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+    let tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Fly Island")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -140,9 +140,7 @@ pub(crate) fn build_tray(app: &App) -> tauri::Result<()> {
             _ => {}
         });
 
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+    let tray = with_icon(tray, app);
 
     // Tauri 2's builder has no visible(false). Hide immediately after build, before setup returns.
     tray.build(app)?.set_visible(false)?;
@@ -155,6 +153,30 @@ pub(crate) fn build_tray(app: &App) -> tauri::Result<()> {
         });
     });
     Ok(())
+}
+
+/// The menu bar mark is a template image: macOS ignores its colors and paints the alpha
+/// channel in the current appearance's tint, so the glyph has to be a plain black PNG.
+/// Other platforms keep the app icon, which already reads as a small tile there.
+fn with_icon(tray: TrayIconBuilder<Wry>, app: &App) -> TrayIconBuilder<Wry> {
+    #[cfg(target_os = "macos")]
+    match menu_bar_icon() {
+        Ok(icon) => return tray.icon(icon).icon_as_template(true),
+        Err(error) => eprintln!("failed to load the menu bar icon: {error}"),
+    }
+    match app.default_window_icon() {
+        Some(icon) => tray.icon(icon.clone()),
+        None => tray,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn menu_bar_icon() -> Result<tauri::image::Image<'static>, String> {
+    let decoded = image::load_from_memory(include_bytes!("../icons/tray.png"))
+        .map_err(|error| error.to_string())?
+        .to_rgba8();
+    let (width, height) = decoded.dimensions();
+    Ok(tauri::image::Image::new(decoded.as_raw(), width, height).to_owned())
 }
 
 /// All decisions and tray mutations run together on the UI thread: a late frontend sync cannot
