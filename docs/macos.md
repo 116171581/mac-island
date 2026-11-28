@@ -4,6 +4,8 @@
 `src-tauri/src/win32/` 换成 `src-tauri/src/mac/`，其余模块只通过 `crate::platform::*`
 调用系统能力，因此功能与设置项保持原样。
 
+![macOS 上的小岛：折叠态贴在屏幕顶部，显示 Agent 会话标题、图标与未读角标](assets/macos-island.png)
+
 The same codebase builds and runs on macOS. The frontend (React 19 + Vite) and the Tauri 2
 shell are unchanged; the native layer swaps `src-tauri/src/win32/` for
 `src-tauri/src/mac/`, and every other module reaches the system only through
