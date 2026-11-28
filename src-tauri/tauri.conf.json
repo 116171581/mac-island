@@ -124,6 +124,7 @@
     ],
     "macOS": {
       "minimumSystemVersion": "11.0",
+      "signingIdentity": "-",
       "dmg": {
         "windowSize": {
           "width": 660,

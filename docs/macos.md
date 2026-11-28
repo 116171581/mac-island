@@ -26,6 +26,16 @@ pnpm tauri build                            # 生成 .app 与 .dmg
 The bundles land in `src-tauri/target/release/bundle/`: `macos/fly-island.app` and
 `dmg/fly-island_<version>_<arch>.dmg`.
 
+`bundle.macOS.signingIdentity` 配成 `-`：打包时给 .app 补上本地 ad-hoc 签名，应用标识
+（TCC 里的 `com.flyisland.app`）和「完全磁盘访问权限」「屏幕录制」的授权才会认这个包。
+ad-hoc 签名的授权绑定在**这一份二进制**上，每次重新构建、重新安装后都要在系统设置里把
+对应开关关掉再打开一次（不需要删掉条目）。
+
+The bundle is ad-hoc signed (`signingIdentity: "-"`), which is what lets macOS tie the
+Full Disk Access and Screen Recording grants to this app's `com.flyisland.app` identity. An
+ad-hoc grant is bound to the exact binary, so after a rebuild and reinstall the switches have
+to be toggled off and on once in System Settings.
+
 `pnpm tauri build` 打包 DMG 时会用 AppleScript 让 Finder 摆好图标；脚本环境里没有
 Finder 自动化权限时这一步会失败，改用仓库里生成的脚本跳过即可（`--skip-jenkins`，
 DMG 内容与可用性不受影响）：
