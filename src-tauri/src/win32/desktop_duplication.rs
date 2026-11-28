@@ -400,6 +400,12 @@ pub(crate) fn wait_for_compositor() {
     let _ = unsafe { windows::Win32::Graphics::Dwm::DwmFlush() };
 }
 
+/// Desktop Duplication needs no permission on Windows; the call exists so the
+/// screenshot entry points can ask both platforms the same question.
+pub(crate) fn ensure_screen_capture_permission() -> Result<(), String> {
+    Ok(())
+}
+
 /// WCA_EXCLUDED_FROM_DDA (Windows 10 1709+): the window is left out of Desktop Duplication only.
 const WCA_EXCLUDED_FROM_DDA: u32 = 24;
 

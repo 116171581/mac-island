@@ -34,10 +34,6 @@ pub(super) fn read_system_audio_peak() -> Result<f32, String> {
     meter.peak().map(|peak| peak.clamp(0.0, 1.0))
 }
 
-/// The Windows worker drops its cached COM objects when its thread exits; there is
-/// nothing cached across threads here.
-pub(super) fn release_cached() {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

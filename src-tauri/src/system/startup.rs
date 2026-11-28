@@ -8,11 +8,11 @@
 //! that watch other apps wait a little and start one after another
 //! ([`hold_after_autostart`]).
 
-use std::{
-    sync::OnceLock,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{sync::OnceLock, time::Instant};
+
+// 延时启动（`hold_after_autostart`）和旧启动项的改写都只跑在 Windows 上。
+#[cfg(windows)]
+use std::{thread, time::Duration};
 
 use crate::{legacy_migration, platform::autostart};
 
@@ -40,6 +40,8 @@ pub fn is_autostart_launch() -> bool {
 
 /// On a launch at sign-in, blocks the calling background thread until `delay` after the
 /// process started; at once otherwise. Each service passes its own delay so they start in turn.
+/// 调用方全是 Windows 侧的后台服务（QQ / 微信 / 媒体插件），macOS 没有这些服务。
+#[cfg(windows)]
 pub(crate) fn hold_after_autostart(delay: Duration) {
     if !launched_at_startup() {
         return;
@@ -116,7 +118,7 @@ pub fn get_launch_at_startup() -> Result<bool, String> {
 
 #[tauri::command]
 pub fn set_launch_at_startup(enabled: bool) -> Result<(), String> {
-    let result = if enabled {
+    if enabled {
         let result = current_executable().and_then(|executable| {
             autostart::write_entry(&executable, &[AUTOSTART_ARG])
         });
@@ -128,8 +130,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<(), String> {
         let result = autostart::delete_entry();
         legacy_migration::delete_legacy_startup_value();
         result
-    };
-    result
+    }
 }
 
 fn current_executable() -> Result<std::path::PathBuf, String> {

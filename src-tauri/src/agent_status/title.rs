@@ -3,7 +3,6 @@
 //! parser returns `None` on anything unexpected and the caller falls back to the next source.
 
 use serde_json::Value;
-use std::path::Path;
 
 pub(super) const TITLE_MAX_CHARS: usize = 40;
 

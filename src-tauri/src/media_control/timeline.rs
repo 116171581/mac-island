@@ -26,6 +26,8 @@ pub(super) struct TimelineSample {
 }
 
 impl TimelineSample {
+    /// Windows 的诊断与会话读取需要它；macOS 的 MediaRemote 侧直接看时长。
+    #[cfg(windows)]
     pub(super) fn has_timeline(&self, now_ms: i64) -> bool {
         self.end_ms > 0 || (self.position_ms > 0 && self.updated_ms.is_some_and(|updated| believable(updated, now_ms, self.duration())))
     }

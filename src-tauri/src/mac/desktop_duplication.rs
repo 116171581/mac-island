@@ -179,6 +179,22 @@ pub(crate) fn wait_for_compositor() {
     thread::sleep(Duration::from_millis(8));
 }
 
+/// Whether this process may read other applications' pixels.
+///
+/// macOS asks for the screen-recording permission when a process first tries to capture;
+/// until it is granted a capture only yields the wallpaper, so the screenshot and the glass
+/// would silently come out wrong. Ask for it the first time a capture is wanted and report
+/// the missing permission instead, with the place to grant it.
+pub(crate) fn ensure_screen_capture_permission() -> Result<(), String> {
+    if ffi::screen_capture_allowed() {
+        return Ok(());
+    }
+    // Shows the system prompt once per launch; the switch itself lives in System Settings.
+    let _ = ffi::request_screen_capture();
+    Err("需要「屏幕录制」权限才能截图：系统设置 → 隐私与安全性 → 屏幕录制，打开 fly-island 后重新启动应用。 Screen Recording permission is required: System Settings → Privacy & Security → Screen Recording."
+        .to_string())
+}
+
 /// Leaves `window` out of screen captures, or puts it back in.
 pub(crate) fn exclude_from_capture(window: HWND, exclude: bool) -> bool {
     let Some(pointer) = window::native_pointer(window) else {

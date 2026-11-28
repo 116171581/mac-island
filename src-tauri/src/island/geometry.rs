@@ -186,7 +186,7 @@ pub(crate) fn apply_stage_geometry(
     // game (game mode tucking the island resizes it): reordering the topmost band there is
     // what the game must not see (#73).
     let is_visible = window.is_visible().unwrap_or(false);
-    if let Some(hwnd) = crate::platform::window::handle(&window).ok().filter(|_| is_visible && !super::state::game_quiet()) {
+    if let Some(hwnd) = crate::platform::window::handle(window).ok().filter(|_| is_visible && !super::state::game_quiet()) {
         platform::taskbar_edge::raise_topmost(hwnd);
     }
 

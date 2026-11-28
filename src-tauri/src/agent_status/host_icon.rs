@@ -3,7 +3,6 @@
 use std::{
     collections::HashMap,
     io::Cursor,
-    path::Path,
     sync::{Mutex, PoisonError},
 };
 

@@ -80,10 +80,8 @@ fn number(text: &str, key: &str) -> Option<u64> {
 fn signed(text: &str, key: &str) -> Option<i64> {
     let needle = format!("\"{key}\" = ");
     let start = text.find(&needle)? + needle.len();
-    let negative = text[start..].starts_with('-');
     let digits: String = text[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
-    let value: i64 = digits.parse().ok()?;
-    Some(if negative { value } else { value })
+    digits.parse().ok()
 }
 
 /// Reads `"Key" = Yes`, the way `ioreg` prints booleans.

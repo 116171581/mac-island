@@ -323,8 +323,8 @@ pub(crate) fn dict_string(dict: CFDictionaryRef, key: CFStringRef) -> Option<Str
     if !is_string {
         return None;
     }
-    // SAFETY: `value` is a CFString; the buffer is a live local and sized for UTF-8 output.
     let mut buffer = [0u8; 512];
+    // SAFETY: `value` is a CFString and the buffer is a live local sized for UTF-8 output.
     let ok = unsafe { CFStringGetCString(value, buffer.as_mut_ptr(), buffer.len() as isize, ENCODING_UTF8) };
     if !ok {
         return None;

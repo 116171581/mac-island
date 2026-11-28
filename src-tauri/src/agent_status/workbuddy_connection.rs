@@ -29,7 +29,6 @@ const USAGE_CHANGED: &str = "workbuddy-usage-changed";
 pub(super) const REFRESH_INTERVAL: Duration = Duration::from_secs(300);
 const STARTUP_DELAY: Duration = Duration::from_secs(30);
 const WORKBUDDY_HOST: &str = "www.workbuddy.cn";
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 /// How long a silent visit to the site may take to load and let its own script renew the sign-in.
 const SITE_LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const SITE_SETTLE: Duration = Duration::from_secs(2);

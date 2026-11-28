@@ -52,6 +52,8 @@ pub(super) fn search(
     );
 }
 
+/// 系统定位只跑在 Windows（`Geolocator`）；网络兜底的那条日志因此也只有那边会写。
+#[cfg(windows)]
 pub(super) fn fallback(start: Instant, error: Option<&str>) {
     let reason = error.map_or("windows_city_unresolved", failure);
     event(

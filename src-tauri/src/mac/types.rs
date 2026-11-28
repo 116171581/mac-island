@@ -3,6 +3,10 @@
 //! The Windows build gets these from the `windows` crate; on macOS the same names
 //! describe Core Graphics window numbers and screen coordinates, so the callers
 //! (island geometry, hotkey windows, clipboard history) stay unchanged.
+//!
+//! 名字与 Windows 侧一一对应（`HWND` / `RECT` / `WPARAM` …），共享代码两边同名，
+//! 所以这里不跟随 Rust 的驼峰命名。
+#![allow(non_camel_case_types, clippy::upper_case_acronyms)]
 
 /// A window, identified by its Core Graphics window number.
 ///

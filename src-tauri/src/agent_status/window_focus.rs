@@ -4,8 +4,6 @@
 //! project folder ("file - fly-island - Visual Studio Code"), and Windows Terminal shows the title
 //! Claude Code sets for the session ("✳ 设置界面完善思路").
 
-use std::path::Path;
-
 use crate::platform::types::{HWND};
 
 use super::codex_process::CODEX_DESKTOP_APPS;

@@ -43,18 +43,26 @@ fn own_windows() -> &'static Mutex<HashMap<u32, usize>> {
     OWN.get_or_init(Mutex::default)
 }
 
-fn list_cache() -> &'static Mutex<Option<(Instant, Vec<WindowInfo>)>> {
-    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<WindowInfo>)>>> = OnceLock::new();
+/// The window list read from the system, with when it was read.
+type WindowListCache = Mutex<Option<(Instant, Vec<WindowInfo>)>>;
+
+fn list_cache() -> &'static WindowListCache {
+    static CACHE: OnceLock<WindowListCache> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
 }
 
 fn describe(entry: ffi::CFDictionaryRef) -> Option<WindowInfo> {
-    let number = ffi::dict_int(entry, unsafe { ffi::kCGWindowNumber })?;
-    let pid = ffi::dict_int(entry, unsafe { ffi::kCGWindowOwnerPID })?;
-    let layer = ffi::dict_int(entry, unsafe { ffi::kCGWindowLayer }).unwrap_or(0);
-    let bounds = ffi::dict_rect(entry, unsafe { ffi::kCGWindowBounds })?;
-    let title = ffi::dict_string(entry, unsafe { ffi::kCGWindowName }).unwrap_or_default();
-    let onscreen = ffi::dict_bool(entry, unsafe { ffi::kCGWindowIsOnscreen }).unwrap_or(true);
+    // SAFETY: 六个键都是 CoreGraphics 的静态字典键，进程生命周期内始终有效；下面只是拿它们读这份
+    // 窗口列表给的字典。
+    let (number_key, pid_key, layer_key, bounds_key, name_key, onscreen_key) = unsafe {
+        (ffi::kCGWindowNumber, ffi::kCGWindowOwnerPID, ffi::kCGWindowLayer, ffi::kCGWindowBounds, ffi::kCGWindowName, ffi::kCGWindowIsOnscreen)
+    };
+    let number = ffi::dict_int(entry, number_key)?;
+    let pid = ffi::dict_int(entry, pid_key)?;
+    let layer = ffi::dict_int(entry, layer_key).unwrap_or(0);
+    let bounds = ffi::dict_rect(entry, bounds_key)?;
+    let title = ffi::dict_string(entry, name_key).unwrap_or_default();
+    let onscreen = ffi::dict_bool(entry, onscreen_key).unwrap_or(true);
     Some(WindowInfo {
         number: u32::try_from(number).ok()?,
         pid: i32::try_from(pid).ok()?,

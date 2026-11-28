@@ -70,8 +70,9 @@ pub(crate) fn running_app_info(pid: i32) -> Option<(String, String)> {
     if app.is_null() {
         return None;
     }
-    // SAFETY: both calls return an NSString or nil on a live application object.
+    // SAFETY: the call returns an NSString or nil on a live application object.
     let name = objc::string_from(unsafe { objc2::msg_send![app, localizedName] });
+    // SAFETY: same call, same live application object; the result is an NSString or nil.
     let bundle = objc::string_from(unsafe { objc2::msg_send![app, bundleIdentifier] });
     name.map(|name| (name, bundle.unwrap_or_default()))
 }

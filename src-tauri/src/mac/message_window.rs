@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicU32, Ordering},
-        mpsc::{channel, Receiver, Sender, TryRecvError},
+        mpsc::{channel, Receiver, Sender},
         Mutex, OnceLock,
     },
 };
@@ -20,6 +20,7 @@ use super::types::{HWND, LPARAM, LRESULT, WPARAM};
 
 /// Windows' module handle; nothing to hand out on macOS.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
 pub(crate) struct HINSTANCE(pub(crate) isize);
 
 /// Implemented by the modules that own a hidden window.
@@ -160,11 +161,8 @@ pub(crate) fn run_message_loop() {
     let Some((number, receiver)) = inbox else {
         return;
     };
-    loop {
-        match receiver.recv() {
-            Ok(posted) => dispatch(number, posted),
-            Err(_) => break,
-        }
+    while let Ok(posted) = receiver.recv() {
+        dispatch(number, posted);
     }
 }
 
@@ -175,11 +173,8 @@ pub(crate) fn dispatch_pending_messages() {
         let Some((number, receiver)) = borrow.as_ref() else {
             return;
         };
-        loop {
-            match receiver.try_recv() {
-                Ok(posted) => dispatch(*number, posted),
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
+        while let Ok(posted) = receiver.try_recv() {
+            dispatch(*number, posted);
         }
     });
 }

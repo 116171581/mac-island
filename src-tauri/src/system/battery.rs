@@ -78,7 +78,7 @@ fn read_battery(include_details: bool) -> Result<Option<BatterySnapshot>, String
         plugged_in: reading.plugged_in,
         charging: reading.charging,
         seconds_remaining: reading.seconds_remaining,
-        details: include_details.then(|| BatteryDetails {
+        details: include_details.then_some(BatteryDetails {
             remaining_mwh: reading.remaining_mwh,
             full_mwh: reading.full_mwh,
             design_mwh: reading.design_mwh,

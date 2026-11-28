@@ -67,6 +67,8 @@ pub(crate) async fn hide_and_settle(window: WebviewWindow) -> Result<(), String>
 /// 打开（或重新定位）覆盖层。已经在截图时重复按键直接忽略。
 pub(crate) fn show_overlay(app: &AppHandle) -> Result<(), String> {
     super::runtime::require_enabled()?;
+    // macOS：没有「屏幕录制」权限时抓屏只会拿到壁纸，先要权限并把原因回给调用方。
+    crate::platform::desktop_duplication::ensure_screen_capture_permission()?;
     IDLE_REVISION.fetch_add(1, Ordering::AcqRel);
     // swap 原子地「读取并置位」：第一次拿到 false 继续，重复按键拿到 true 直接返回。
     if !SESSION.open() {

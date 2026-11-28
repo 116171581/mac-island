@@ -32,7 +32,11 @@ mod watcher;
 #[cfg(windows)]
 mod worker;
 
-pub(super) use state::{AudioLevel, MediaCommand, MediaSessionInfo, MediaState};
+pub(super) use state::{AudioLevel, MediaCommand, MediaState};
+// 会话列表与毫秒时钟是 Windows 的 SMTC 侧在用；macOS 的 MediaRemote 侧有自己的读取。
+#[cfg(windows)]
+pub(super) use state::MediaSessionInfo;
+#[cfg(windows)]
 pub(crate) use service::current_unix_millis;
 
 #[tauri::command]

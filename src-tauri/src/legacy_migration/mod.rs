@@ -51,6 +51,8 @@ const OLD_REPLY_PREFIX: &str = "<!-- focusd-island: reply marker";
 const OLD_REPLY_END: &str = "<!-- /focusd-island: reply marker -->";
 const OLD_ENV_PREFIX: &str = "FOCUSD_";
 const NEW_ENV_PREFIX: &str = "FLY_ISLAND_";
+// 旧进程名只在 Windows 的迁移步骤里用到；单元测试仍覆盖它。
+#[cfg_attr(not(windows), allow(dead_code))]
 const OLD_PROCESS_IMAGE: &str = "focusd-island.exe";
 
 /// Runs before `tauri::Builder` or any WebView is created. Returns `false` when a former data
@@ -258,12 +260,14 @@ fn append_migration_log(directory: &Path, message: &str) {
 const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 enum StartupMigration {
     Skip,
     RemoveDuplicate,
     Move,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn startup_migration(has_legacy: bool, has_current: bool) -> StartupMigration {
     match (has_legacy, has_current) {
         (false, _) => StartupMigration::Skip,

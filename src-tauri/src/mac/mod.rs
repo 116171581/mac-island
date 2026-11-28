@@ -3,6 +3,11 @@
 //! The rest of the crate only talks to the operating system through this module, so
 //! the platform differences stay here. `unsafe` lives in this tree (and in `win32/`)
 //! and nowhere else.
+//!
+//! 这一层和 `win32/` 保持同一组函数：共享代码在 Windows 上会调用的那些，有些在 macOS
+//! 构建里暂时没有调用点（QQ / 微信提醒、键盘输入合成、COM 套间等仍只在 Windows 编译），
+//! 留着给对应的 macOS 接入用。接到某个功能时先看这里的实现是否已经可用，再决定要不要补。
+#![allow(dead_code)]
 
 pub(crate) mod types;
 
