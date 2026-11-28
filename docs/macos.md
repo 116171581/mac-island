@@ -69,3 +69,18 @@ The Windows-only integrations above have no macOS counterpart, so their market c
 settings entries hide themselves. Everything else — 待办、笔记、剪贴板历史、文件中转、
 待办计时、AI 会话状态与额度、邮件（IMAP）、翻译、外观与预设、托盘、开机自启、配置导入导出、
 音乐控制与歌词、天气时钟、截图与贴纸、护眼提醒、Agent 审批 — runs on macOS.
+
+### 岛的落点 / Where the island sits
+
+macOS 的岛固定在菜单栏下方 8px，收起态是一颗完整的药丸（`islandShape` 在 macOS 上按胶囊
+读取，见 `docs/design/island.md`）。菜单栏和刘海不是可以贴合的窗口边：以前按 Windows 的
+「刘海」外形画，会在刘海下面多出一条更宽的深色横条，看起来像第二个刘海。岛仍然可以拖动，
+松手会记住位置，贴回顶部 16px 以内会回到默认落点；设置 → 位置里的「上边距」和 8px 取较大者。
+
+上沿来自 `mac/taskbar_edge.rs` 找到的菜单栏矩形：`CGWindowListCopyWindowInfo` 给的是点，
+`mac/coords.rs` 先换算成物理像素再交给岛的位置计算（`CGDisplayPixelsWide` 报的是点，用它算
+缩放会一直得到 1，2x 屏上上沿会少一半高度，8px 留白落进菜单栏后又被 AppKit 顶回菜单栏下沿，
+看上去就像没有留白）。
+
+The island floats 8px below the macOS menu bar as a capsule. Dragging it still works and the
+position sticks; dropping it within 16px of the top returns it to the default spot.

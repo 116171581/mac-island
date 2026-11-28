@@ -1,6 +1,7 @@
 //! The top-edge bars the island keeps clear of: the macOS menu bar.
 
 use super::{
+    coords, ffi,
     types::HWND,
     window,
 };
@@ -10,6 +11,9 @@ pub(crate) type TaskbarRect = (i32, i32, i32, i32);
 
 /// The window level the menu bar is drawn at.
 const MENU_BAR_LAYER: i32 = 24;
+
+/// Tallest bar still read as a menu bar, in points (the tallest real one is ~40).
+const MAX_MENU_BAR_HEIGHT: i32 = 80;
 
 /// The menu bars of every display, so the island anchors below them.
 pub(crate) fn top_taskbar_candidates() -> Vec<TaskbarRect> {
@@ -24,8 +28,19 @@ pub(crate) fn top_taskbar_candidates() -> Vec<TaskbarRect> {
                 // The bar sits at the top of its display and spans most of its width.
                 (top - display.top).abs() <= 2 && (right - left) * 2 >= (display.right - display.left)
             })?;
-            (height > 0 && height <= 80).then_some((left, top, right, bottom))
-                .filter(|_| display.top == top)
+            // The window list and the display bounds are both in points, while the island's
+            // geometry is in physical pixels: this comparison stays in points and the bar that
+            // wins converts, or the island's inset lands at half its real height on a 2x display.
+            if height <= 0 || height > MAX_MENU_BAR_HEIGHT || display.top != top {
+                return None;
+            }
+            let host = coords::rect_to_host(ffi::CGRect::new(
+                f64::from(left),
+                f64::from(top),
+                f64::from(right - left),
+                f64::from(height),
+            ));
+            Some((host.left, host.top, host.right, host.bottom))
         })
         .collect()
 }

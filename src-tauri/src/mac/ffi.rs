@@ -19,6 +19,7 @@ pub(crate) type CGColorSpaceRef = *mut core::ffi::c_void;
 pub(crate) type CGEventRef = *mut core::ffi::c_void;
 pub(crate) type CGEventSourceRef = *mut core::ffi::c_void;
 pub(crate) type CGDisplayStreamRef = *mut core::ffi::c_void;
+pub(crate) type CGDisplayModeRef = *mut core::ffi::c_void;
 
 pub(crate) type CGDirectDisplayID = u32;
 pub(crate) type CGWindowID = u32;
@@ -124,6 +125,11 @@ extern "C" {
     pub(crate) fn CGDisplayBounds(display: CGDirectDisplayID) -> CGRect;
     pub(crate) fn CGDisplayPixelsWide(display: CGDirectDisplayID) -> usize;
     pub(crate) fn CGDisplayPixelsHigh(display: CGDirectDisplayID) -> usize;
+    /// The display's current mode, retained: release it with `CFRelease`.
+    pub(crate) fn CGDisplayCopyDisplayMode(display: CGDirectDisplayID) -> CGDisplayModeRef;
+    /// The mode's size in points, and the backing size it is scaled from.
+    pub(crate) fn CGDisplayModeGetWidth(mode: CGDisplayModeRef) -> usize;
+    pub(crate) fn CGDisplayModeGetPixelWidth(mode: CGDisplayModeRef) -> usize;
     pub(crate) fn CGGetDisplaysWithRect(rect: CGRect, max_displays: u32, displays: *mut CGDirectDisplayID, matching: *mut u32) -> i32;
     pub(crate) fn CGGetActiveDisplayList(max_displays: u32, displays: *mut CGDirectDisplayID, count: *mut u32) -> i32;
     pub(crate) fn CGPreflightScreenCaptureAccess() -> bool;

@@ -21,13 +21,21 @@ fn scale_of(display: ffi::CGDirectDisplayID, bounds: ffi::CGRect) -> f64 {
     if bounds.size.width <= 0.0 {
         return 1.0;
     }
-    // SAFETY: a plain display query.
-    let pixels = unsafe { ffi::CGDisplayPixelsWide(display) } as f64;
-    if pixels <= 0.0 {
-        1.0
-    } else {
-        pixels / bounds.size.width
+    // The backing size only comes from the display mode: `CGDisplayPixelsWide` reports the mode's
+    // size in points, so HiDPI is invisible to it and every conversion would read as 1:1 here.
+    // SAFETY: a plain display query; the mode is owned here and released just below.
+    let mode = unsafe { ffi::CGDisplayCopyDisplayMode(display) };
+    if mode.is_null() {
+        return 1.0;
     }
+    // SAFETY: both are plain queries on the live mode.
+    let (pixels, points) = unsafe { (ffi::CGDisplayModeGetPixelWidth(mode), ffi::CGDisplayModeGetWidth(mode)) };
+    // SAFETY: the mode came from the copy above and is no longer used.
+    unsafe { ffi::CFRelease(mode.cast_const()) };
+    if pixels == 0 || points == 0 {
+        return 1.0;
+    }
+    pixels as f64 / points as f64
 }
 
 /// A point from Core Graphics, in the physical pixels the island's geometry uses.
