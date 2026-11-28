@@ -1,7 +1,7 @@
 //! The top-edge bars the island keeps clear of: the macOS menu bar.
 
 use super::{
-    coords, ffi,
+    coords, ffi, objc,
     types::HWND,
     window,
 };
@@ -52,11 +52,16 @@ pub(crate) fn diagnostic_state() -> (&'static str, bool) {
 
 /// Raises the island above other floating windows without stealing the focus.
 pub(crate) fn raise_topmost(window: HWND) {
-    let Some(pointer) = window::native_pointer(window) else {
-        return;
-    };
-    // `NSFloatingWindowLevel` is 3; the menu bar sits at 24 and stays above.
-    const FLOATING_LEVEL: isize = 3;
-    // SAFETY: `pointer` is this process's live NSWindow and the call takes a plain value.
-    let _: () = unsafe { objc2::msg_send![pointer, setLevel: FLOATING_LEVEL] };
+    // The cursor loop and the monitor-following loop call this from their own threads, and the
+    // window level change has to happen on the main one (see `objc::on_main_thread`). Naming
+    // the window again there also keeps a window that is already gone from being touched.
+    objc::on_main_thread(move || {
+        let Some(pointer) = window::native_pointer(window) else {
+            return;
+        };
+        // `NSFloatingWindowLevel` is 3; the menu bar sits at 24 and stays above.
+        const FLOATING_LEVEL: isize = 3;
+        // SAFETY: `pointer` is this process's live NSWindow and the call takes a plain value.
+        let _: () = unsafe { objc2::msg_send![pointer, setLevel: FLOATING_LEVEL] };
+    });
 }

@@ -8,6 +8,50 @@ use objc2::runtime::{AnyClass, AnyObject};
 extern "C" {
     fn objc_autoreleasePoolPush() -> *mut core::ffi::c_void;
     fn objc_autoreleasePoolPop(pool: *mut core::ffi::c_void);
+    /// The one queue every AppKit call has to run on. `dispatch_get_main_queue()` is a C macro
+    /// over this global, so the name here is the queue object itself, never read.
+    static _dispatch_main_q: core::ffi::c_void;
+    fn dispatch_async_f(
+        queue: *mut core::ffi::c_void,
+        context: *mut core::ffi::c_void,
+        work: unsafe extern "C" fn(*mut core::ffi::c_void),
+    );
+    /// Non-zero on the main thread; a plain query, unlike AppKit's own.
+    fn pthread_main_np() -> core::ffi::c_int;
+}
+
+/// Runs AppKit work on the main thread: right away when the caller is already there, on the
+/// main queue otherwise.
+///
+/// AppKit traps a window change made from another thread ("Must only be used from the main
+/// thread", macOS 27), and the island's own threads are exactly where those calls come from:
+/// the cursor loop runs at 83 Hz beside the main event loop, and the monitor-following loop
+/// moves the window from its own too.
+pub(crate) fn on_main_thread<F: FnOnce() + Send + 'static>(work: F) {
+    if is_main_thread() {
+        work();
+        return;
+    }
+    let work: Box<dyn FnOnce() + Send> = Box::new(work);
+    let context = Box::into_raw(Box::new(work)).cast::<core::ffi::c_void>();
+    let queue = std::ptr::addr_of!(_dispatch_main_q).cast_mut();
+    // SAFETY: `context` is a Box the trampoline takes back exactly once, on the main queue.
+    unsafe { dispatch_async_f(queue, context, trampoline) };
+}
+
+/// Runs and drops the boxed closure `on_main_thread` handed over.
+///
+/// SAFETY: `context` came from `on_main_thread` and reaches the queue exactly once.
+unsafe extern "C" fn trampoline(context: *mut core::ffi::c_void) {
+    // SAFETY: as above; the box frees itself right after the call.
+    let work = unsafe { Box::from_raw(context.cast::<Box<dyn FnOnce() + Send>>()) };
+    work();
+}
+
+/// Whether the calling thread is the main one.
+fn is_main_thread() -> bool {
+    // SAFETY: a plain query about the current thread.
+    unsafe { pthread_main_np() != 0 }
 }
 
 /// An Objective-C autorelease pool, for the threads that create framework objects.
