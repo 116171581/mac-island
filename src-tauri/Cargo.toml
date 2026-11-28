@@ -87,3 +87,28 @@ keyring-core = "1"
 # `cfg(windows)` needs them, and they do not build on other hosts.
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.61", features = ["ApplicationModel", "Data_Xml_Dom", "Devices_Geolocation", "Devices_Power", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media", "Media_Control", "Media_Ocr", "Globalization", "Storage_Streams", "UI_Notifications_Management", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_Threading"] }
+
+# 手动运行的 QQ / 微信探测程序（`examples/`）直接用 `windows` crate 的 WinRT 和
+# Accessibility API，别的平台编不过；`cargo test` 会把示例一起构建，所以它们默认
+# 不构建。Windows 上要跑其中某一个时加 `--features windows-probes`：
+# `cargo run --example qq_notification_probe --features windows-probes`。
+# The manual QQ / WeChat probes under `examples/` use the `windows` crate directly and do
+# not compile on other hosts; `cargo test` builds examples, so they are off by default.
+[features]
+windows-probes = []
+
+[[example]]
+name = "qq_notification_probe"
+required-features = ["windows-probes"]
+
+[[example]]
+name = "wechat_accessibility_probe"
+required-features = ["windows-probes"]
+
+[[example]]
+name = "wechat_notification_probe"
+required-features = ["windows-probes"]
+
+[[example]]
+name = "wechat_reminder_probe"
+required-features = ["windows-probes"]

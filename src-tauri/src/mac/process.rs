@@ -124,6 +124,19 @@ fn running_app_paths_unguarded() -> Vec<String> {
     paths
 }
 
+/// The Windows build passes `CREATE_NO_WINDOW` / `CREATE_NEW_CONSOLE` to `Command`;
+/// macOS starts console programs detached by default, so the flags are accepted and
+/// ignored.
+pub(crate) trait CreationFlagsExt {
+    fn creation_flags(&mut self, flags: u32) -> &mut Self;
+}
+
+impl CreationFlagsExt for std::process::Command {
+    fn creation_flags(&mut self, _flags: u32) -> &mut Self {
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,18 +152,5 @@ mod tests {
     fn the_current_process_has_an_image_path() {
         let path = image_path(std::process::id()).expect("the test binary has a path");
         assert!(path.starts_with('/'));
-    }
-}
-
-/// The Windows build passes `CREATE_NO_WINDOW` / `CREATE_NEW_CONSOLE` to `Command`;
-/// macOS starts console programs detached by default, so the flags are accepted and
-/// ignored.
-pub(crate) trait CreationFlagsExt {
-    fn creation_flags(&mut self, flags: u32) -> &mut Self;
-}
-
-impl CreationFlagsExt for std::process::Command {
-    fn creation_flags(&mut self, _flags: u32) -> &mut Self {
-        self
     }
 }

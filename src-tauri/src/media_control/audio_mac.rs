@@ -46,6 +46,6 @@ mod tests {
 
     #[test]
     fn the_threshold_stays_where_the_page_expects_it() {
-        assert!(AUDIO_ACTIVE_THRESHOLD > 0.0);
+        const { assert!(AUDIO_ACTIVE_THRESHOLD > 0.0) };
     }
 }

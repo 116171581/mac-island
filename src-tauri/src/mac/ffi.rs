@@ -289,36 +289,6 @@ pub(crate) fn request_process_trust() -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::platform::audio::{AudioDevices, OutputRole};
-
-    /// `NX_KEYTYPE_SOUND_UP` / `SOUND_DOWN`: the volume keys, whose effect the test can read.
-    const KEY_SOUND_UP: u32 = 0;
-
-    #[test]
-    #[ignore = "posts a real volume key and needs an app the system trusts"]
-    fn a_posted_media_key_reaches_the_system() {
-        let Ok(device) = AudioDevices::open() else {
-            return;
-        };
-        let Ok(output) = device.default_output(OutputRole::Multimedia) else {
-            return;
-        };
-        let Ok(volume) = output.volume() else {
-            return;
-        };
-        let before = volume.level().expect("the output reports its volume");
-        post_media_key(KEY_SOUND_UP, true);
-        post_media_key(KEY_SOUND_UP, false);
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        let after = volume.level().expect("the output reports its volume");
-        assert!(after > before, "the key was dropped: {before} -> {after}");
-        let _ = volume.set_level(before);
-    }
-}
-
 /// `kCFNumberIntType`.
 const NUMBER_INT: i64 = 9;
 /// `kCFNumberSInt64Type`.
@@ -770,3 +740,33 @@ pub(crate) fn int_from_c_void(value: *const core::ffi::c_void) -> Option<i64> {
 
 /// `kCFNumberIntType` for probing small integer values.
 pub(crate) const NUMBER_SMALL_INT: i64 = NUMBER_INT;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::audio::{AudioDevices, OutputRole};
+
+    /// `NX_KEYTYPE_SOUND_UP` / `SOUND_DOWN`: the volume keys, whose effect the test can read.
+    const KEY_SOUND_UP: u32 = 0;
+
+    #[test]
+    #[ignore = "posts a real volume key and needs an app the system trusts"]
+    fn a_posted_media_key_reaches_the_system() {
+        let Ok(device) = AudioDevices::open() else {
+            return;
+        };
+        let Ok(output) = device.default_output(OutputRole::Multimedia) else {
+            return;
+        };
+        let Ok(volume) = output.volume() else {
+            return;
+        };
+        let before = volume.level().expect("the output reports its volume");
+        post_media_key(KEY_SOUND_UP, true);
+        post_media_key(KEY_SOUND_UP, false);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let after = volume.level().expect("the output reports its volume");
+        assert!(after > before, "the key was dropped: {before} -> {after}");
+        let _ = volume.set_level(before);
+    }
+}

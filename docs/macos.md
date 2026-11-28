@@ -26,6 +26,16 @@ pnpm tauri build                            # 生成 .app 与 .dmg
 The bundles land in `src-tauri/target/release/bundle/`: `macos/fly-island.app` and
 `dmg/fly-island_<version>_<arch>.dmg`.
 
+`src-tauri/examples/` 里那四个 QQ / 微信探测程序直接用 `windows` crate 的 WinRT 与
+Accessibility API，别的平台编不过；`cargo test` 默认会构建示例，所以它们挂在
+`windows-probes` feature 后面（Cargo.toml 的 `[[example]] required-features`），macOS 上
+`cargo test` 会跳过、只在 Windows 上按需构建：
+`cargo run --example qq_notification_probe --features windows-probes`。
+
+The four QQ / WeChat probes under `src-tauri/examples/` talk to the `windows` crate
+directly, so they sit behind the `windows-probes` feature and `cargo test` skips them off
+Windows; build one on Windows with `cargo run --example <name> --features windows-probes`.
+
 `bundle.macOS.signingIdentity` 配成本机登录钥匙串里的自签名身份 **Fly Island Local
 Signing**（2026-11-29 前是 `-` 的 ad-hoc 签名）。这样签出来的要求是
 `identifier "com.flyisland.app" and certificate root = H"…"`，只跟这张证书有关：重新构建、
