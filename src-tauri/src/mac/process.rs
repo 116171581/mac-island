@@ -63,9 +63,12 @@ pub(crate) fn running_app_info(pid: i32) -> Option<(String, String)> {
         return None;
     }
     let class = objc::class("NSRunningApplication")?;
+    if !objc::class_responds(class, "runningApplicationWithProcessIdentifier:") {
+        return None;
+    }
     // SAFETY: the class method returns a live NSRunningApplication or nil.
     let app: *mut objc2::runtime::AnyObject = unsafe {
-        objc2::msg_send![class, runningApplicationWithProcessId: pid]
+        objc2::msg_send![class, runningApplicationWithProcessIdentifier: pid]
     };
     if app.is_null() {
         return None;

@@ -77,6 +77,15 @@ pub(crate) fn class(name: &str) -> Option<&'static AnyClass> {
     AnyClass::get(&name)
 }
 
+/// Whether a class answers a selector. A class method that is not there throws inside
+/// `msg_send!`, which ends the process: asking first keeps a renamed AppKit API a no-op.
+pub(crate) fn class_responds(class: &AnyClass, selector: &str) -> bool {
+    let Ok(name) = std::ffi::CString::new(selector) else {
+        return false;
+    };
+    class.class_method(objc2::runtime::Sel::register(&name)).is_some()
+}
+
 /// Reads an `NSString` as a Rust string. `None` for nil or non-UTF-8 text.
 pub(crate) fn string_from(value: *mut AnyObject) -> Option<String> {
     if value.is_null() {
