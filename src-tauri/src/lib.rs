@@ -124,6 +124,8 @@ pub fn run() {
             config_transfer::prepare(app.handle());
             // First, so whatever goes wrong while the rest starts is in the log.
             app_log::init(app.handle());
+            #[cfg(target_os = "macos")]
+            media_control::prepare_media_remote(app.handle());
             tray::build_tray(app)?;
             if let Err(error) = clipboard_history::init(app.handle()) {
                 eprintln!("failed to initialize clipboard history: {error}");

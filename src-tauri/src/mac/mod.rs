@@ -54,4 +54,5 @@ mod coords;
 mod ffi;
 mod keycodes;
 mod libproc;
+mod media_remote_helper;
 mod objc;

@@ -4,16 +4,33 @@
 //! every player that reports to the system (Music, Spotify, browsers, Podcasts) is
 //! covered by one route. The framework is private, hence `dlopen` by path: a system
 //! that stops shipping it leaves the music page empty instead of failing to start.
+//!
+//! Since macOS 15.4 the framework refuses this read from ordinary apps, so the session is
+//! normally read through the entitled Perl bridge ([`super::media_remote_helper`]) and the
+//! direct read below stays as the fallback.
 
 use std::{
     ffi::{c_char, c_void, CString},
+    path::PathBuf,
     sync::{mpsc, OnceLock},
     time::Duration,
 };
 
 use block2::RcBlock;
 
-use super::{ffi, process};
+use super::{ffi, media_remote_helper, process};
+
+/// What the app bundles the Perl bridge as, inside its resource directory.
+const HELPER_DIR: &str = "media-remote-helper";
+
+/// Points the bridged read at the directory the app unpacked its resources into, and
+/// answers whether the bridge is actually there.
+pub(crate) fn prepare(resource_dir: Option<PathBuf>) -> bool {
+    if let Some(dir) = resource_dir {
+        media_remote_helper::set_dir(dir.join(HELPER_DIR));
+    }
+    media_remote_helper::available()
+}
 
 /// How long one answer from the framework may take.
 const WAIT: Duration = Duration::from_millis(600);
@@ -147,9 +164,9 @@ fn api() -> Option<&'static Api> {
     API.get_or_init(load).as_ref()
 }
 
-/// Whether the framework answered at all; the music page hides itself when it cannot.
+/// Whether a route to the session exists at all; the music page hides itself when none does.
 pub(crate) fn is_available() -> bool {
-    api().is_some()
+    media_remote_helper::available() || api().is_some()
 }
 
 fn queue() -> *mut c_void {
@@ -159,6 +176,15 @@ fn queue() -> *mut c_void {
 
 /// Reads the current session. `Ok(None)` means nothing is playing.
 pub(crate) fn now_playing() -> Result<Option<NowPlaying>, String> {
+    match media_remote_helper::read() {
+        media_remote_helper::Outcome::Session(session) => Ok(Some(*session)),
+        media_remote_helper::Outcome::Nothing => Ok(None),
+        media_remote_helper::Outcome::Unavailable => direct_now_playing(),
+    }
+}
+
+/// The framework's own answer, for systems where the bridge is missing or refuses to run.
+fn direct_now_playing() -> Result<Option<NowPlaying>, String> {
     let Some(api) = api() else {
         return Ok(None);
     };
@@ -227,6 +253,28 @@ pub(crate) fn send(command: u32) -> bool {
     // SAFETY: the command is one of the framework's own constants and the user-info
     // dictionary is optional, so it is passed as NULL.
     unsafe { (api.send)(command, std::ptr::null()) != 0 }
+}
+
+/// `NX_KEYTYPE_PLAY` / `NEXT` / `PREVIOUS`: the media keys the keyboard sends.
+const KEY_PLAY: u32 = 16;
+const KEY_NEXT: u32 = 17;
+const KEY_PREVIOUS: u32 = 18;
+
+/// Presses the media key for a `COMMAND_*` value, `false` for the commands no key carries.
+///
+/// macOS 15.4 stopped other apps' `MRMediaRemoteSendCommand` from reaching players: the call
+/// still answers success and nothing happens. The media keys are what the system routes to
+/// whatever is playing, so a player the command does not move is driven by these instead.
+pub(crate) fn send_media_key(command: u32) -> bool {
+    let key = match command {
+        COMMAND_TOGGLE_PLAY_PAUSE => KEY_PLAY,
+        COMMAND_NEXT_TRACK => KEY_NEXT,
+        COMMAND_PREVIOUS_TRACK => KEY_PREVIOUS,
+        _ => return false,
+    };
+    ffi::post_media_key(key, true);
+    ffi::post_media_key(key, false);
+    true
 }
 
 /// Moves the current session to `seconds` from the start of its track.

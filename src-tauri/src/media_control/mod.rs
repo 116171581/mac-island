@@ -60,6 +60,24 @@ pub async fn get_media_state(
         .map_err(|error| format!("Failed to join the media state task: {error}"))?
 }
 
+/// Points the macOS now-playing reader at the bridge the app bundled, and records which
+/// route the music page will use: the bridged read is the one that works on macOS 15.4+.
+#[cfg(target_os = "macos")]
+pub(crate) fn prepare_media_remote(app: &tauri::AppHandle) {
+    let bridged = crate::platform::media_remote::prepare(tauri::Manager::path(app).resource_dir().ok());
+    crate::app_log::event(
+        crate::app_log::Category::Media,
+        "now_playing_route",
+        &[("reason", if bridged { "perl_bridge" } else { "direct_framework" })],
+    );
+    // The music buttons are media keys, which the system only delivers from a trusted app.
+    crate::app_log::event(
+        crate::app_log::Category::Media,
+        "media_keys",
+        &[("reason", if crate::platform::input::is_trusted() { "trusted" } else { "missing" })],
+    );
+}
+
 #[tauri::command]
 pub async fn get_audio_level() -> Result<AudioLevel, String> {
     tauri::async_runtime::spawn_blocking(service::get_audio_level)

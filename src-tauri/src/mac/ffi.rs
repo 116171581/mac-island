@@ -69,6 +69,12 @@ impl CGRect {
 
 // SAFETY: on 64-bit macOS `NSRect` is `CGRect`, a `{CGPoint=dd}{CGSize=dd}` structure; the
 // encoding says exactly that, which is all `msg_send!` needs to pass or return one.
+unsafe impl objc2::Encode for CGPoint {
+    const ENCODING: objc2::encode::Encoding =
+        objc2::encode::Encoding::Struct("CGPoint", &[objc2::encode::Encoding::Double, objc2::encode::Encoding::Double]);
+}
+
+// SAFETY: `NSPoint` is `CGPoint`, so the two doubles above are its whole layout.
 unsafe impl objc2::Encode for CGRect {
     const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Struct(
         "CGRect",
@@ -199,6 +205,14 @@ extern "C" {
     ) -> CFArrayRef;
     pub(crate) fn CFNumberCreate(allocator: CFTypeRef, number_type: i64, value_ptr: *const core::ffi::c_void) -> CFNumberRef;
     pub(crate) fn CFDictionaryGetValue(dict: CFDictionaryRef, key: CFTypeRef) -> CFTypeRef;
+    pub(crate) fn CFDictionaryCreate(
+        allocator: CFTypeRef,
+        keys: *const CFTypeRef,
+        values: *const CFTypeRef,
+        num_values: isize,
+        key_callbacks: *const core::ffi::c_void,
+        value_callbacks: *const core::ffi::c_void,
+    ) -> CFDictionaryRef;
     pub(crate) fn CFNumberGetValue(number: CFNumberRef, the_type: i64, value_ptr: *mut core::ffi::c_void) -> bool;
     pub(crate) fn CFBooleanGetValue(boolean: CFTypeRef) -> bool;
     pub(crate) fn CFStringGetCString(string: CFStringRef, buffer: *mut u8, buffer_size: isize, encoding: u32) -> bool;
@@ -231,6 +245,78 @@ extern "C" {
     pub(crate) static kCGWindowIsOnscreen: CFStringRef;
 
     pub(crate) static kCFTypeArrayCallBacks: core::ffi::c_void;
+    pub(crate) static kCFTypeDictionaryKeyCallBacks: core::ffi::c_void;
+    pub(crate) static kCFTypeDictionaryValueCallBacks: core::ffi::c_void;
+    pub(crate) static kCFBooleanTrue: CFTypeRef;
+}
+
+// The Accessibility switch the media keys and the hotkeys need.
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
+    static kAXTrustedCheckOptionPrompt: CFStringRef;
+}
+
+/// Whether this app may synthesize input for the user. Media keys (the island's music
+/// buttons) and the global shortcuts are dropped by the system when it answers `false`.
+pub(crate) fn is_process_trusted() -> bool {
+    // SAFETY: a plain query about this process's own trust.
+    unsafe { AXIsProcessTrusted() }
+}
+
+/// Asks the system for that switch, which shows its own prompt and puts the app in the
+/// Accessibility list of System Settings. Answers whether the app is trusted right now.
+pub(crate) fn request_process_trust() -> bool {
+    // SAFETY: the dictionary is built for this call out of the framework's own constant key
+    // and value, is read by the framework, and is released right after.
+    unsafe {
+        let keys = [kAXTrustedCheckOptionPrompt];
+        let values = [kCFBooleanTrue];
+        let options = CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            (&raw const kCFTypeDictionaryKeyCallBacks).cast(),
+            (&raw const kCFTypeDictionaryValueCallBacks).cast(),
+        );
+        let trusted = AXIsProcessTrustedWithOptions(options);
+        if !options.is_null() {
+            CFRelease(options);
+        }
+        trusted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::audio::{AudioDevices, OutputRole};
+
+    /// `NX_KEYTYPE_SOUND_UP` / `SOUND_DOWN`: the volume keys, whose effect the test can read.
+    const KEY_SOUND_UP: u32 = 0;
+
+    #[test]
+    #[ignore = "posts a real volume key and needs an app the system trusts"]
+    fn a_posted_media_key_reaches_the_system() {
+        let Ok(device) = AudioDevices::open() else {
+            return;
+        };
+        let Ok(output) = device.default_output(OutputRole::Multimedia) else {
+            return;
+        };
+        let Ok(volume) = output.volume() else {
+            return;
+        };
+        let before = volume.level().expect("the output reports its volume");
+        post_media_key(KEY_SOUND_UP, true);
+        post_media_key(KEY_SOUND_UP, false);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let after = volume.level().expect("the output reports its volume");
+        assert!(after > before, "the key was dropped: {before} -> {after}");
+        let _ = volume.set_level(before);
+    }
 }
 
 /// `kCFNumberIntType`.
@@ -616,6 +702,54 @@ pub(crate) fn post_key(keycode: u16, down: bool) {
             CGEventPost(HID_EVENT_TAP, event);
             CFRelease(event.cast_const());
         }
+    }
+}
+
+/// Posts one of the media keys (`NX_KEYTYPE_*`), the events the keyboard's own
+/// play/pause, previous and next keys send.
+///
+/// These are system-defined events rather than virtual keys, so they are built through
+/// AppKit: the key code sits in the high half of `data1` and the press/release phase in the
+/// low half, exactly as the hardware sends them.
+pub(crate) fn post_media_key(code: u32, down: bool) {
+    /// `NSEventTypeSystemDefined`.
+    const SYSTEM_DEFINED: u64 = 14;
+    /// `NX_SUBTYPE_AUX_CONTROL_BUTTONS`.
+    const AUX_CONTROL_BUTTONS: i16 = 8;
+    /// The phase bits the media keys carry inside `data1`.
+    const PHASE_DOWN: i64 = 0x0A00;
+    const PHASE_UP: i64 = 0x0B00;
+
+    let Some(class) = super::objc::class("NSEvent") else {
+        return;
+    };
+    let phase = if down { PHASE_DOWN } else { PHASE_UP };
+    let data1 = (i64::from(code) << 16) | phase;
+    // SAFETY: the argument types match the class method's signature; the returned event is
+    // autoreleased and is only read here, then posted through Core Graphics.
+    let event: *mut objc2::runtime::AnyObject = unsafe {
+        objc2::msg_send![
+            class,
+            otherEventWithType: SYSTEM_DEFINED,
+            location: CGPoint { x: 0.0, y: 0.0 },
+            modifierFlags: 0u64,
+            timestamp: 0.0f64,
+            windowNumber: 0isize,
+            context: std::ptr::null_mut::<objc2::runtime::AnyObject>(),
+            subtype: AUX_CONTROL_BUTTONS,
+            data1: data1,
+            data2: -1isize
+        ]
+    };
+    if event.is_null() {
+        return;
+    }
+    // SAFETY: `CGEvent` on a live event returns the event Core Graphics posts; it stays owned
+    // by the AppKit event, which is alive for this call.
+    let posted: CGEventRef = unsafe { objc2::msg_send![event, CGEvent] };
+    if !posted.is_null() {
+        // SAFETY: the event is live, and the HID tap is where real media keys arrive.
+        unsafe { CGEventPost(HID_EVENT_TAP, posted) };
     }
 }
 

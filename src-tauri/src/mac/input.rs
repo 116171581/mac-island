@@ -97,3 +97,13 @@ pub(crate) fn send_key_up(key: VIRTUAL_KEY) {
     };
     ffi::post_key(code, false);
 }
+
+/// Whether the system lets this app synthesize input; media keys and hotkeys need it.
+pub(crate) fn is_trusted() -> bool {
+    ffi::is_process_trusted()
+}
+
+/// Asks for that switch; the system shows the prompt and lists the app in System Settings.
+pub(crate) fn request_trust() -> bool {
+    ffi::request_process_trust()
+}

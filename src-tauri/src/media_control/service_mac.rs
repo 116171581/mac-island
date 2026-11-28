@@ -165,12 +165,17 @@ pub(crate) fn get_audio_level() -> Result<AudioLevel, String> {
 
 /// The library command behind one of the island's own buttons.
 fn send(command: MediaCommand) -> bool {
+    media_remote::send(command_code(command))
+}
+
+/// The framework's own number for one of the island's buttons.
+fn command_code(command: MediaCommand) -> u32 {
     match command {
-        MediaCommand::PlayPause => media_remote::send(COMMAND_TOGGLE_PLAY_PAUSE),
-        MediaCommand::Next => media_remote::send(COMMAND_NEXT_TRACK),
-        MediaCommand::Previous => media_remote::send(COMMAND_PREVIOUS_TRACK),
-        MediaCommand::ToggleShuffle => media_remote::send(COMMAND_ADVANCE_SHUFFLE),
-        MediaCommand::CycleRepeat => media_remote::send(COMMAND_ADVANCE_REPEAT),
+        MediaCommand::PlayPause => COMMAND_TOGGLE_PLAY_PAUSE,
+        MediaCommand::Next => COMMAND_NEXT_TRACK,
+        MediaCommand::Previous => COMMAND_PREVIOUS_TRACK,
+        MediaCommand::ToggleShuffle => COMMAND_ADVANCE_SHUFFLE,
+        MediaCommand::CycleRepeat => COMMAND_ADVANCE_REPEAT,
     }
 }
 
@@ -201,6 +206,58 @@ fn send_with_fallback(command: MediaCommand, bundle_id: Option<&str>) -> bool {
     run_applescript(command, bundle_id)
 }
 
+/// Sends one button through the route that actually reaches the player.
+///
+/// The media key goes first because the system routes it to whatever is playing, which is
+/// what a player ignoring commands from other apps still hears. When the state shows nothing
+/// happened, the framework and AppleScript get their turn.
+fn dispatch(command: MediaCommand, bundle_id: Option<&str>, target: Option<&str>, before: &MediaState) -> bool {
+    if media_remote::send_media_key(command_code(command)) {
+        // The system drops that key without the Accessibility switch, so the user is asked
+        // for it while they are looking at the button they just pressed.
+        ask_for_media_keys();
+        if moved(command, before, target) {
+            return true;
+        }
+    }
+    if !send_with_fallback(command, bundle_id) {
+        return false;
+    }
+    thread::sleep(COMMAND_SETTLE);
+    true
+}
+
+/// Asks for the Accessibility switch once per launch; the media keys need it.
+fn ask_for_media_keys() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    if crate::platform::input::is_trusted() || ASKED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    crate::platform::input::request_trust();
+    crate::app_log::event(crate::app_log::Category::Media, "media_keys", &[("reason", "prompted")]);
+}
+
+/// Reads the state once more, answering whether the player acted on the command.
+fn moved(command: MediaCommand, before: &MediaState, target: Option<&str>) -> bool {
+    thread::sleep(COMMAND_SETTLE);
+    matches!(read_state(target), Ok(after) if changed(command, before, &after))
+}
+
+/// What a command looks like in the state it changes.
+fn changed(command: MediaCommand, before: &MediaState, after: &MediaState) -> bool {
+    match command {
+        MediaCommand::PlayPause => before.playback_status != after.playback_status,
+        // A repeat-one player keeps the title, but every player restarts the timeline.
+        MediaCommand::Next | MediaCommand::Previous => {
+            before.title != after.title || before.position_ms > after.position_ms + 1_000
+        }
+        MediaCommand::ToggleShuffle => before.shuffle_active != after.shuffle_active,
+        MediaCommand::CycleRepeat => before.repeat_mode != after.repeat_mode,
+    }
+}
+
 fn current_bundle_id() -> Option<String> {
     media_remote::now_playing().ok().flatten().and_then(|session| session.bundle_id)
 }
@@ -211,10 +268,9 @@ pub(crate) fn run_command(command: MediaCommand, target: Option<String>) -> Resu
         return Err("No media is currently playing.".to_string());
     }
     let bundle = current_bundle_id();
-    if !send_with_fallback(command, bundle.as_deref()) {
+    if !dispatch(command, bundle.as_deref(), target.as_deref(), &state) {
         return Err("The media source did not accept the command.".to_string());
     }
-    thread::sleep(COMMAND_SETTLE);
     read_state(target.as_deref())
 }
 
@@ -226,7 +282,7 @@ pub(super) fn run_shortcut(command: MediaCommand, target: Option<String>) -> Res
         return Ok(());
     }
     let bundle = current_bundle_id();
-    let _ = send_with_fallback(command, bundle.as_deref());
+    let _ = dispatch(command, bundle.as_deref(), target.as_deref(), &state);
     Ok(())
 }
 
@@ -302,5 +358,56 @@ mod tests {
     fn an_empty_artwork_is_not_a_thumbnail() {
         let session = NowPlaying { artwork: Some(Vec::new()), ..NowPlaying::default() };
         assert_eq!(thumb_of(&session), None);
+    }
+
+    fn state(playback: &'static str, title: &str, position_ms: i64) -> MediaState {
+        MediaState {
+            available: true,
+            audio_active: false,
+            audio_peak: 0.0,
+            playback_status: playback,
+            title: Some(title.to_string()),
+            artist: None,
+            album: None,
+            thumbnail: None,
+            track_id: None,
+            position_ms,
+            duration_ms: 0,
+            has_timeline: false,
+            can_seek: false,
+            can_next: true,
+            can_previous: true,
+            shuffle_active: None,
+            can_shuffle: false,
+            repeat_mode: "unknown",
+            can_repeat: false,
+            volume: 0.0,
+            source_app: None,
+            active_session_id: None,
+            sessions: Vec::new(),
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn a_command_only_reports_back_when_the_state_moved() {
+        let paused = state("paused", "绿色", 4_000);
+        assert!(changed(MediaCommand::PlayPause, &paused, &state("playing", "绿色", 4_200)));
+        assert!(!changed(MediaCommand::PlayPause, &paused, &state("paused", "绿色", 6_000)));
+        // The next track restarts the timeline; a repeat-one player keeps the same title.
+        assert!(changed(MediaCommand::Next, &paused, &state("paused", "绿色", 0)));
+        assert!(changed(MediaCommand::Next, &paused, &state("paused", "晚安", 4_100)));
+        assert!(!changed(MediaCommand::Next, &paused, &state("paused", "绿色", 4_600)));
+
+        let off = state("playing", "绿色", 4_000);
+        let mut shuffled = state("playing", "绿色", 4_000);
+        shuffled.shuffle_active = Some(true);
+        assert!(changed(MediaCommand::ToggleShuffle, &off, &shuffled));
+        assert!(!changed(MediaCommand::ToggleShuffle, &off, &off));
+
+        let mut repeating = state("playing", "绿色", 4_000);
+        repeating.repeat_mode = "track";
+        assert!(changed(MediaCommand::CycleRepeat, &off, &repeating));
+        assert!(!changed(MediaCommand::CycleRepeat, &off, &off));
     }
 }
