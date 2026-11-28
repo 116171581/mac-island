@@ -13,6 +13,7 @@ import { useNativeLayout } from "./useNativeLayout";
 import { useSettingsPositionReset } from "./useSettingsPositionReset";
 import type { IslandMode, NativeGlassState } from "./types";
 import { isIslandPickerOpen } from "../../lib/islandPicker";
+import { isHoverFocusHandBack } from "./hoverFocusHandBack";
 
 type IslandWindowOptions = {
   mode: IslandMode;
@@ -195,7 +196,10 @@ export function useIslandWindow({
 
     void getCurrentWindow()
       .onFocusChanged(({ payload: focused }) => {
-        if (!focused && mode === "expanded" && !isIslandPickerOpen()) {
+        // A blur that is not the island's own hand-back means the user went elsewhere (a click on
+        // another app, Cmd+Tab): the open panel closes. The hand-back that follows the cursor
+        // leaving the panel is marked (hoverFocusHandBack.ts) and left to "展开后自动收起".
+        if (!focused && mode === "expanded" && !isIslandPickerOpen() && !isHoverFocusHandBack()) {
           onCollapse("focus_lost");
         }
       })

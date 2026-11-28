@@ -13,7 +13,10 @@ export async function checkMessagePreview(panel: Element, check: (value: unknown
   await act(async () => group.querySelector<HTMLButtonElement>(".settings-slider__reset")!.click());
   check(slider.value === "5" && JSON.parse(localStorage.getItem("fly-island-settings")!).messagePreviewSeconds === 5,
     "messages: resetting restores five seconds");
-  const toggle = group.querySelector<HTMLInputElement>("input[role=switch]")!;
+  // The sound switch sits above this one since 2026-11-28, so pick the adaptive row by its title.
+  const toggle = [...group.querySelectorAll<HTMLElement>(".settings-row")]
+    .find((row) => row.querySelector(".settings-row__title")?.textContent === "长消息自动展开")!
+    .querySelector<HTMLInputElement>("input[role=switch]")!;
   check(!toggle.checked && group.querySelectorAll("input[type=range]").length === 1, "adaptive notices default off with limits hidden");
   await act(async () => toggle.click());
   const limits = [...group.querySelectorAll<HTMLInputElement>("input[type=range]")].slice(1);

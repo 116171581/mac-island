@@ -126,6 +126,7 @@ export const PAGES = [
   "update-dot.html?window=settings",
   "update-dot.html?window=settings&lang=en",
   "tucked-hover.html",
+  "hover-collapse.html",
   "translation-window.html?test=1&theme=dark",
   "translation-window.html?test=1&theme=light",
 ];

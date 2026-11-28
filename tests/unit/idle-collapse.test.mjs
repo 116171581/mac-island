@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../../src/features/appearance/settings.ts";
-import { idlePlan } from "../../src/windows/island/idleCollapse.ts";
+import { autoCollapseDelayMs, idlePlan } from "../../src/windows/island/idleCollapse.ts";
 
 const settings = (patch) => ({ autoTuck: true, tuckDelaySeconds: 30, autoCollapseSeconds: 30, ...patch });
 
@@ -31,6 +31,13 @@ test("(B) follows its own delay, and only with tucking on", () => {
 test("0 keeps the open island open; a message preview holds the collapsed island's timer", () => {
   assert.equal(idlePlan("expanded", settings({ autoCollapseSeconds: 0 }), false), null);
   assert.equal(idlePlan("collapsed", settings({}), true), null);
+});
+
+test("the panel the cursor just left waits the same seconds as (A), and 0 leaves it to the user", () => {
+  assert.equal(autoCollapseDelayMs({ autoCollapseSeconds: 2 }), 2_000);
+  assert.equal(autoCollapseDelayMs({ autoCollapseSeconds: 45 }), 45_000);
+  assert.equal(autoCollapseDelayMs({ autoCollapseSeconds: 0 }), null);
+  assert.equal(autoCollapseDelayMs(DEFAULT_SETTINGS), 30_000);
 });
 
 test("typed-in delays are rounded and kept in range, and older settings keep what they did", () => {

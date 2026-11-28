@@ -16,8 +16,11 @@ type HoverExpandOptions = {
    */
   paused: boolean;
   pickerOpen?: boolean;
-  /** How long the panel stays open after the cursor leaves it. */
-  collapseDelayMs: number;
+  /**
+   * How long the panel stays open after the cursor leaves it, or null to leave it for the user
+   * (`autoCollapseDelayMs`, the settings page's "展开后自动收起" with 0).
+   */
+  collapseAfterMs: number | null;
   mode: IslandMode;
   isTucked: boolean;
   onExpand: () => void;
@@ -39,13 +42,14 @@ export function isEditingText() {
  * the cursor has been over it and leaves, however it was opened and whatever was
  * clicked inside. It stays open while a text field has focus or a button is held (a
  * drag that left the panel), and closes when that ends. A panel the cursor never
- * entered (opened by a shortcut or a settings preview) is left to its own closing.
+ * entered (opened by a shortcut or a settings preview) is left to its own closing, and so is one
+ * whose "展开后自动收起" is 0.
  * Pressing cancels a pending open, so drags and clicks on the collapsed island work; so
  * does scrolling over it, which switches what it shows (useCollapsedWheelSwitch).
  * Hovering the collapsed island never takes focus from the app the user is typing
  * in (the expanded panel takes it while under the cursor, see useHoverFocus).
  */
-export function useHoverExpand({ enabled, delayMs, paused, pickerOpen = false, collapseDelayMs, mode, isTucked, onExpand, onCollapse }: HoverExpandOptions) {
+export function useHoverExpand({ enabled, delayMs, paused, pickerOpen = false, collapseAfterMs, mode, isTucked, onExpand, onCollapse }: HoverExpandOptions) {
   const [isHovering, setIsHovering] = useState(false);
   const isHoveringRef = useRef(false);
   const modeRef = useRef(mode);
@@ -156,7 +160,7 @@ export function useHoverExpand({ enabled, delayMs, paused, pickerOpen = false, c
   }, [delayMs, enabled, isHovering, isTucked, mode, onExpand, paused]);
 
   useEffect(() => {
-    if (!enabled || pickerOpen || isHovering || mode !== "expanded" || !enteredRef.current) {
+    if (collapseAfterMs === null || !enabled || pickerOpen || isHovering || mode !== "expanded" || !enteredRef.current) {
       return;
     }
 
@@ -164,13 +168,13 @@ export function useHoverExpand({ enabled, delayMs, paused, pickerOpen = false, c
     const close = () => {
       // Check again later rather than closing under a draft or a held drag.
       if (pressingRef.current || isEditingText() || isIslandPickerOpen()) {
-        timer = window.setTimeout(close, Math.max(collapseDelayMs, 200));
+        timer = window.setTimeout(close, Math.max(collapseAfterMs, 200));
         return;
       }
       onCollapse();
     };
 
-    timer = window.setTimeout(close, collapseDelayMs);
+    timer = window.setTimeout(close, collapseAfterMs);
     return () => window.clearTimeout(timer);
-  }, [collapseDelayMs, enabled, isHovering, mode, onCollapse, pickerOpen]);
+  }, [collapseAfterMs, enabled, isHovering, mode, onCollapse, pickerOpen]);
 }

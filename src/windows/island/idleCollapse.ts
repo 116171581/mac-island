@@ -29,3 +29,13 @@ export function idlePlan(
   if (!canAutoTuck(settings, "idle_timer") || hasMessagePreview || keepVisible) return null;
   return { seconds: settings.tuckDelaySeconds, action: "tuck" };
 }
+
+/**
+ * The same wait for the panel the cursor has just left, in ms, or null while it waits for the user
+ * instead (the row's 0). Both ways of counting use this one number: the idle timer above covers an
+ * island the cursor never entered, and the hover hook covers one it just walked away from — the
+ * settings row says "鼠标离开展开的岛屿多少秒后收回成小岛" and used to be ignored by the second.
+ */
+export function autoCollapseDelayMs(settings: Pick<IslandSettings, "autoCollapseSeconds">): number | null {
+  return settings.autoCollapseSeconds > 0 ? settings.autoCollapseSeconds * 1000 : null;
+}

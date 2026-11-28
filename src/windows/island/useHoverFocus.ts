@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listenIslandHover, releaseIslandHoverFocus, takeIslandHoverFocus } from "./api";
 import { HOVER_FOCUS_DWELL_MS, HOVER_FOCUS_RELEASE_MIN_MS, HOVER_FOCUS_RETRY_MS, hoverFocusAction } from "./hoverFocus";
+import { markHoverFocusHandBack } from "./hoverFocusHandBack";
 import { isEditingText } from "./useHoverExpand";
 import type { IslandMode } from "./types";
 import { isIslandPickerOpen } from "../../lib/islandPicker";
@@ -29,11 +30,11 @@ function logFocusError(error: unknown) {
  * field being edited keeps it until the island collapses or the field loses focus.
  * `blocked` (game mode) stops it taking the focus. Rules in hoverFocus.ts.
  *
- * Leaving the panel hands the focus back only after `releaseDelayMs` (the hover close delay):
- * the island closes as soon as it loses the focus, so handing it back at once turned every
- * brush past the panel's edge into an instant close, ahead of the close delay.
+ * Leaving the panel hands the focus back after `HOVER_FOCUS_RELEASE_MIN_MS`, and the hand-back is
+ * marked (hoverFocusHandBack.ts): the island's focus handler reads that mark and lets the panel's
+ * "展开后自动收起" delay close it, rather than closing the panel the moment the focus moves.
  */
-export function useHoverFocus(mode: IslandMode, blocked: boolean, pickerOpen = false, releaseDelayMs = 0) {
+export function useHoverFocus(mode: IslandMode, blocked: boolean, pickerOpen = false) {
   const [isHovering, setIsHovering] = useState(false);
   const [entered, setEntered] = useState(false);
   const stateRef = useRef({ mode, isHovering, entered });
@@ -82,20 +83,19 @@ export function useHoverFocus(mode: IslandMode, blocked: boolean, pickerOpen = f
         if (mode === "expanded" && isIslandPickerOpen()) return;
         // A release deferred during a drag must see the selection made since it was queued.
         if (action === "release" && hasIslandSelection()) return;
+        if (action === "release") markHoverFocusHandBack();
         const call = action === "take" ? takeIslandHoverFocus() : releaseIslandHoverFocus();
         void call.catch(logFocusError).then((settled) => {
           if (!settled && !cancelled) run(HOVER_FOCUS_RETRY_MS);
         });
       }, delayMs);
     };
-    run(action === "take"
-      ? HOVER_FOCUS_DWELL_MS
-      : mode === "expanded" ? Math.max(releaseDelayMs, HOVER_FOCUS_RELEASE_MIN_MS) : 0);
+    run(action === "take" ? HOVER_FOCUS_DWELL_MS : mode === "expanded" ? HOVER_FOCUS_RELEASE_MIN_MS : 0);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [blocked, entered, isHovering, mode, pickerOpen, releaseDelayMs]);
+  }, [blocked, entered, isHovering, mode, pickerOpen]);
 
   // A draft kept the focus when the cursor left; once its field loses focus while the
   // cursor is still away, hand the focus back without waiting for the island to close.
@@ -104,6 +104,8 @@ export function useHoverFocus(mode: IslandMode, blocked: boolean, pickerOpen = f
       window.setTimeout(() => {
         const { mode: currentMode, isHovering: hovering, entered: wasEntered } = stateRef.current;
         if (currentMode === "expanded" && wasEntered && !hovering && !isEditingText() && !isIslandPickerOpen() && !hasIslandSelection()) {
+          // Same hand-back as the effect above: this blur is ours, not the user leaving.
+          markHoverFocusHandBack();
           void releaseIslandHoverFocus().catch(logFocusError);
         }
       }, 0);

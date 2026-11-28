@@ -127,7 +127,8 @@ try {
     });
     check(!picker() && !isIslandPickerOpen(), "clicking outside closes the calendar");
     await hover(false);
-    await update(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    // Since 2026-11-28 the panel the cursor left waits "展开后自动收起" (1 s in this fixture).
+    await update(async () => { await new Promise(resolve => setTimeout(resolve, 1_400)); });
     check(document.querySelector(".island--collapsed"), "hover-out collapse resumes after the calendar closes");
     await update(() => root.unmount());
     document.documentElement.dataset.testResult = "passed";

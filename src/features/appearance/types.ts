@@ -207,8 +207,6 @@ export type IslandSettings = BatteryPreferences & {
   expandTrigger: ExpandTrigger;
   /** Pointer rest time (ms) before a hover opens the island. */
   hoverExpandDelayMs: number;
-  /** Time (ms) a hover-opened panel stays open after the pointer leaves it. */
-  hoverCollapseDelayMs: number;
   minimizeAction: MinimizeAction;
   tuckedHoverAction: TuckedHoverAction;
   // Keep the collapsed island visible during selected activities (idle timer B only).

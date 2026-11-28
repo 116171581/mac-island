@@ -6,6 +6,7 @@ import type { useIslandNavigation } from "./useIslandNavigation";
 import { usePanelPreview } from "./usePanelPreview";
 import { useTuckedHoverOpen } from "./useTuckedHoverOpen";
 import { tuckedHoverOpensPanel } from "./tuckedHover";
+import { autoCollapseDelayMs } from "./idleCollapse";
 import type { IslandPage } from "./types";
 import type { IslandModeReason } from "./diagnosticMode";
 import { useIslandPickerOpen } from "../../lib/islandPicker";
@@ -33,12 +34,15 @@ export function useIslandHover({ settings, navigation, quiet, browserOnIslandMon
     [namesAgent, openEnabledPage, page],
   );
   const collapseOnHoverLeave = useCallback(() => collapseIsland("hover_leave"), [collapseIsland]);
+  // The settings page's "展开后自动收起": the panel the cursor just left waits those seconds, or
+  // for the user when the row is 0.
+  const collapseAfterMs = autoCollapseDelayMs(settings);
   useHoverExpand({
     enabled: settings.expandTrigger === "hover" && !quiet,
     delayMs: settings.hoverExpandDelayMs,
     paused: hasMessagePreview,
     pickerOpen,
-    collapseDelayMs: settings.hoverCollapseDelayMs,
+    collapseAfterMs,
     mode,
     // A tucked island under the cursor is opened by useTuckedHoverOpen below (slide out, then
     // the panel, one step), so useHoverExpand disarms on the slide-out and does not open it a
@@ -60,7 +64,7 @@ export function useIslandHover({ settings, navigation, quiet, browserOnIslandMon
     retractsAfterPeek,
     resumePeek,
   });
-  useHoverFocus(mode, quiet, pickerOpen, settings.hoverCollapseDelayMs);
+  useHoverFocus(mode, quiet, pickerOpen);
   usePanelPreview({ navigation, quiet, hasMessagePreview });
   return { hoverTucked: tuckedHandlers.handleHover, clickTucked: tuckedHandlers.handleClick };
 }
