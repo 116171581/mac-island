@@ -1,0 +1,23 @@
+/* A button's name, above it (or below the Agent entry): the same little dark card the island's
+   other floating hints use, drawn where neither the island's clipping nor its scale can reach it.
+   Its place comes from IslandTooltip.tsx, so no position is written here. A long name — the file
+   shelf names a tile with its whole path — wraps instead of running past the island. */
+.island-tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: min(240px, calc(100vw - 16px));
+  padding: 3px 7px;
+  color: var(--text-1);
+  background: rgba(var(--float-rgb), 0.97);
+  border: 1px solid var(--color-white-a10);
+  border-radius: var(--corner-md);
+  corner-shape: var(--corner-shape);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: calc(11px * var(--island-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}

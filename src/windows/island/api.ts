@@ -1,5 +1,5 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
 import type { IslandCornerShape, IslandMonitor, TuckStyle } from "../../features/appearance/types";
 import type { IslandPosition } from "./storage";
@@ -27,6 +27,22 @@ export function listenIslandHover(
   handler: (inside: boolean) => void,
 ): Promise<UnlistenFn> {
   return listen<boolean>(ISLAND_HOVER_CHANGED_EVENT, ({ payload }) => handler(payload));
+}
+
+/** What turns a physical screen point into a point in the page: the window's own origin and scale. */
+export type IslandCursorFrame = { left: number; top: number; scale: number };
+
+/** The island window's place and scale, for IslandTooltip.tsx. */
+export async function getIslandCursorFrame(): Promise<IslandCursorFrame> {
+  const window = getCurrentWindow();
+  const [origin, scale] = await Promise.all([window.innerPosition(), window.scaleFactor()]);
+  return { left: origin.x, top: origin.y, scale };
+}
+
+/** The pointer's place in physical screen pixels, top-left origin, as the system reports it. */
+export async function getIslandCursorPosition(): Promise<{ x: number; y: number }> {
+  const position = await cursorPosition();
+  return { x: position.x, y: position.y };
 }
 
 // 与 src-tauri/src/island/mod.rs 中 start_island_drag 推送的事件名一致。

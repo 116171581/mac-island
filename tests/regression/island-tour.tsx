@@ -11,6 +11,7 @@ import { trackIslandTopEdge } from "../../src/windows/island/topEdge";
 import { checkIslandTourPageButtons } from "./islandTourPageButtons";
 import { checkTuckMorph } from "./islandTourTuck";
 import { checkCollapsedShape, checkIslandShapeMotion } from "./islandTourShape";
+import { checkIslandTooltips, checkOpenPageButtonNames } from "./islandTourTooltips";
 import { checkCollapsedItemSwitch } from "./islandTourCollapsedItem"; import { checkIslandAutoWidth } from "./islandTourAutoWidth";
 import { checkClassicShoulders, checkGlassShoulders, checkMaterial, checkTone } from "./islandTourTheme";
 import { prepareTourGlassBackdrop, runShoulderFixture } from "./islandTourShoulders";
@@ -269,29 +270,7 @@ if (query.has("shoulderSweep") || query.has("shapePerf")) {
     check(document.querySelector<HTMLElement>(".island__content")!.getAnimations().some((animation) =>
       animation.effect?.getTiming().duration === 220), "翻页保留 220ms 面板淡入动画");
     await settle(700);
-    // Short capsules have a stable hit area; only the coloured shape rises and grows.
-    const dots = [...document.querySelectorAll<HTMLElement>(".dot-button")];
-    check(dots.every((dot) => dot.offsetWidth === 24 && dot.offsetHeight === 34 && !dot.textContent && dot.dataset.tip
-      && getComputedStyle(dot, "::before").width === "18px" && getComputedStyle(dot, "::before").height === "12px"
-      && getComputedStyle(dot, "::after").content.includes(dot.dataset.tip)
-      && getComputedStyle(dot, "::after").transitionDelay === "0s"),
-      "页面入口是短胶囊，点击区域固定，上方的页面名没有显示延迟");
-    const dotBox = dots[1].getBoundingClientRect();
-    await act(async () => { dots[1].focus(); });
-    await settle(240);
-    const dock = new DOMMatrixReadOnly(getComputedStyle(dots[1], "::before").transform);
-    const tip = getComputedStyle(dots[1], "::after");
-    const tipHeight = [tip.height, tip.paddingTop, tip.paddingBottom, tip.borderTopWidth, tip.borderBottomWidth]
-      .reduce((sum, value) => sum + parseFloat(value), 0);
-    const panelScale = panel().getBoundingClientRect().width / panel().offsetWidth;
-    const tipTop = dotBox.bottom - (parseFloat(tip.bottom) + tipHeight) * panelScale;
-    const reduceDockMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const dockMotionFitsPreference = reduceDockMotion ? dock.a === 1 && dock.f === 0 : dock.a > 1.3 && dock.f < -2;
-    check(dockMotionFitsPreference && getComputedStyle(dots[1]).transform === "none"
-      && dots[1].getBoundingClientRect().width === dotBox.width && tip.opacity === "1"
-      && tipTop >= island().getBoundingClientRect().top,
-      `键盘聚焦显示名称且遵循减少动画（${reduceDockMotion}）；命中区不动、名称不裁切（${dock.a}, ${dock.f}, ${tipTop.toFixed(1)}px）`);
-    dots[1].blur();
+    await checkIslandTooltips({ settle, check });
     const tiles = [...document.querySelectorAll<HTMLElement>(".shelf-item")].map((tile) => tile.getBoundingClientRect());
     const list = document.querySelector<HTMLElement>(".shelf-list")!;
     check(tiles.length === 3 && tiles.every((tile) => Math.abs(tile.top - tiles[0].top) < 1) && document.querySelector(".shelf-slot")
@@ -310,6 +289,7 @@ if (query.has("shoulderSweep") || query.has("shapePerf")) {
     ];
     for (const [selector, name] of pages) {
       await click(selector);
+      await checkOpenPageButtonNames({ settle, check });
       const found = strays();
       check(found.length === 0, `${name}页：内容都在岛的圆角形状里${found.length ? `（${found.join("、")}）` : ""}`);
       // Pages may reach a little into the island's 20px side padding (the Agent list does, for

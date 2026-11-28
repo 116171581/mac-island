@@ -77,6 +77,7 @@ function IslandHeaderAgent({ style, enabled, active, state, statusLabel, onOpen 
       ].filter(Boolean).join(" ")}
       type="button"
       data-tip={t.island.agentPage}
+      data-tip-placement="below"
       data-page-button={labeled ? "agents" : undefined}
       data-page-button-current={labeled && active ? "" : undefined}
       aria-label={`${statusLabel} · ${t.agent.sessions.open}`}
@@ -315,6 +316,7 @@ export function IslandHeader({
           className={`icon-button island-settings-button${page === "settings" ? " island-settings-button--active" : ""}`}
           type="button"
           aria-label={communityPending ? t.island.settingsWithNews : t.settings.title}
+          data-tip={t.settings.title}
           aria-pressed={page === "settings"}
           onClick={(event) => {
             event.stopPropagation();
@@ -332,6 +334,7 @@ export function IslandHeader({
             className="icon-button island-reset-button island-reset-button--available"
             type="button"
             aria-label={t.island.resetPositionLabel}
+            data-tip={t.island.resetPositionLabel}
             onClick={(event) => {
               event.stopPropagation();
               onResetPosition();
@@ -344,6 +347,7 @@ export function IslandHeader({
           className="icon-button"
           type="button"
           aria-label={minimizesToTray ? t.island.minimizeToTray : t.island.tuckToTop}
+          data-tip={minimizesToTray ? t.island.minimizeToTray : t.island.tuckToTop}
           onClick={(event) => {
             event.stopPropagation();
             onMinimize();

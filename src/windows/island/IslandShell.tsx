@@ -21,6 +21,7 @@ import type { BatteryPowerEstimate } from "../../features/battery/powerEstimate"
 import type { BatterySnapshot } from "../../features/battery/snapshot";
 import type { BatteryDisplayMode, BatteryReadoutStyle } from "../../features/battery/preferences";
 import { IslandHeader } from "./IslandHeader";
+import { IslandTooltips } from "./IslandTooltip";
 import type { IslandMode, IslandPage, NativeGlassState } from "./types";
 import { useGlassPointer } from "./useGlassPointer";
 import { useIslandPreparing } from "./useIslandPreparing";
@@ -376,6 +377,10 @@ export function IslandShell({
             />
             <div ref={contentRef} className="island__content">{children}</div>
           </div>
+          {/* One layer for every button the island names: the header's, and the toolbar icons of
+              the panel below, whose names are drawn outside the island's clipping — where neither
+              its top nor its bottom edge can eat them (IslandTooltip.tsx). */}
+          <IslandTooltips />
         </div>
       </div>
     </section>
