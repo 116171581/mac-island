@@ -26,15 +26,39 @@ pnpm tauri build                            # 生成 .app 与 .dmg
 The bundles land in `src-tauri/target/release/bundle/`: `macos/fly-island.app` and
 `dmg/fly-island_<version>_<arch>.dmg`.
 
-`bundle.macOS.signingIdentity` 配成 `-`：打包时给 .app 补上本地 ad-hoc 签名，应用标识
-（TCC 里的 `com.flyisland.app`）和「完全磁盘访问权限」「屏幕录制」的授权才会认这个包。
-ad-hoc 签名的授权绑定在**这一份二进制**上，每次重新构建、重新安装后都要在系统设置里把
-对应开关关掉再打开一次（不需要删掉条目）。
+`bundle.macOS.signingIdentity` 配成本机登录钥匙串里的自签名身份 **Fly Island Local
+Signing**（2026-11-29 前是 `-` 的 ad-hoc 签名）。这样签出来的要求是
+`identifier "com.flyisland.app" and certificate root = H"…"`，只跟这张证书有关：重新构建、
+重新安装之后，「完全磁盘访问权限」「屏幕录制」的授权继续有效。ad-hoc 签名相反，要求里写的是
+那一份二进制的 cdhash，所以每次重打包授权都会失效——哪怕系统设置里的开关看起来一直开着，
+App 实际读通知中心时仍会被拒（用户反馈过两次「微信 QQ 提醒又没了」）。
 
-The bundle is ad-hoc signed (`signingIdentity: "-"`), which is what lets macOS tie the
-Full Disk Access and Screen Recording grants to this app's `com.flyisland.app` identity. An
-ad-hoc grant is bound to the exact binary, so after a rebuild and reinstall the switches have
-to be toggled off and on once in System Settings.
+The bundle is signed with the local self-signed identity **Fly Island Local Signing** (it was
+ad-hoc, `"-"`, before 2026-11-29). The resulting requirement names the certificate instead of a
+binary hash, so Full Disk Access and Screen Recording survive a rebuild; with an ad-hoc signature
+every reinstall silently invalidated them even though the switches still looked on.
+
+证书和私钥都在登录钥匙串里，第一次打包时 codesign 会弹一次钥匙串授权，输入登录密码并点
+「始终允许」即可。换机器或钥匙串被清空时，用同样的名字重新生成一张：
+
+```bash
+openssl req -x509 -newkey rsa:2048 -keyout /tmp/fi-key.pem -out /tmp/fi-cert.pem -days 3650 \
+  -nodes -subj "/CN=Fly Island Local Signing" \
+  -addext "extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false" \
+  -addext "keyUsage=critical,digitalSignature"
+openssl pkcs12 -export -out /tmp/fi.p12 -inkey /tmp/fi-key.pem -in /tmp/fi-cert.pem -passout pass:flyisland
+security import /tmp/fi.p12 -k ~/Library/Keychains/login.keychain-db -P flyisland -T /usr/bin/codesign -A
+```
+
+证书不用标成「信任」：codesign 要的是私钥，TCC 读的是签名里内嵌的那张证书
+（`security find-identity -v -p codesigning` 会把它列为 `CSSMERR_TP_NOT_TRUSTED`，属正常）。
+没有这张证书的机器上打包会失败，临时用 `signingIdentity` 改回 `"-"` 即可，只是那种包每次
+重装都要重新授权一次。
+
+The certificate does not have to be trusted — codesign only needs the private key, and TCC reads
+the certificate embedded in the signature. On a machine without it, the build fails until the
+commands above recreate it (or `signingIdentity` goes back to `"-"`, which needs a re-grant after
+every reinstall).
 
 `pnpm tauri build` 打包 DMG 时会用 AppleScript 让 Finder 摆好图标；脚本环境里没有
 Finder 自动化权限时这一步会失败，改用仓库里生成的脚本跳过即可（`--skip-jenkins`，
