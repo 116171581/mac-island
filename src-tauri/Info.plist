@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Fly Island asks the player to play/pause through AppleScript when the system
+         refuses a MediaRemote command; macOS shows this text in the permission prompt. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Fly Island 需要控制音乐播放器来执行播放、暂停和切歌。 Fly Island controls your music player to play, pause and skip tracks.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Fly Island</string>
+</dict>
+</plist>

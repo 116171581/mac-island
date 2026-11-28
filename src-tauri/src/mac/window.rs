@@ -1,0 +1,437 @@
+//! Window queries and actions.
+//!
+//! macOS has no `HWND`: every window is named by its Core Graphics window number,
+//! which is what `types::HWND` stores. Lists come from `CGWindowListCopyWindowInfo`;
+//! single-window reads (the island asks for its own rect ~80 times a second) go
+//! through `CGWindowListCreateDescriptionFromArray`, which only describes one window.
+//!
+//! Coordinates are the ones the rest of the crate already uses: origin at the top
+//! left of the main display, y growing downwards.
+
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+use tauri::WebviewWindow;
+
+use super::{
+    ffi,
+    objc,
+    types::{HWND, POINT, RECT},
+};
+
+/// One window as the window list describes it.
+#[derive(Clone, Debug)]
+pub(crate) struct WindowInfo {
+    pub(crate) number: u32,
+    pub(crate) pid: i32,
+    pub(crate) layer: i32,
+    pub(crate) rect: RECT,
+    pub(crate) title: String,
+    pub(crate) onscreen: bool,
+}
+
+/// How long a full window list stays cached; the island polls it from its own thread.
+const LIST_TTL: Duration = Duration::from_millis(40);
+
+/// The windows this process owns, by window number: their `NSWindow` pointers, so the
+/// fast path and window actions never have to search the system list for them.
+fn own_windows() -> &'static Mutex<HashMap<u32, usize>> {
+    static OWN: OnceLock<Mutex<HashMap<u32, usize>>> = OnceLock::new();
+    OWN.get_or_init(Mutex::default)
+}
+
+fn list_cache() -> &'static Mutex<Option<(Instant, Vec<WindowInfo>)>> {
+    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<WindowInfo>)>>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+fn describe(entry: ffi::CFDictionaryRef) -> Option<WindowInfo> {
+    let number = ffi::dict_int(entry, unsafe { ffi::kCGWindowNumber })?;
+    let pid = ffi::dict_int(entry, unsafe { ffi::kCGWindowOwnerPID })?;
+    let layer = ffi::dict_int(entry, unsafe { ffi::kCGWindowLayer }).unwrap_or(0);
+    let bounds = ffi::dict_rect(entry, unsafe { ffi::kCGWindowBounds })?;
+    let title = ffi::dict_string(entry, unsafe { ffi::kCGWindowName }).unwrap_or_default();
+    let onscreen = ffi::dict_bool(entry, unsafe { ffi::kCGWindowIsOnscreen }).unwrap_or(true);
+    Some(WindowInfo {
+        number: u32::try_from(number).ok()?,
+        pid: i32::try_from(pid).ok()?,
+        layer: i32::try_from(layer).unwrap_or(0),
+        rect: RECT { left: bounds.left(), top: bounds.top(), right: bounds.right(), bottom: bounds.bottom() },
+        title,
+        onscreen,
+    })
+}
+
+/// Describes a single window, without walking the whole system list.
+pub(crate) fn lookup(number: u32) -> Option<WindowInfo> {
+    // SAFETY: `CFNumberCreate` copies the value out of the live local.
+    let value = unsafe { ffi::CFNumberCreate(std::ptr::null(), ffi::NUMBER_SMALL_INT, (&raw const number).cast()) };
+    if value.is_null() {
+        return None;
+    }
+    let values = [value as ffi::CFTypeRef];
+    // SAFETY: the array is built from one live value with the standard callbacks.
+    let array = unsafe { ffi::CFArrayCreate(std::ptr::null(), values.as_ptr(), 1, (&raw const ffi::kCFTypeArrayCallBacks).cast()) };
+    // SAFETY: the CFNumber is no longer needed once the array retained it.
+    unsafe { ffi::CFRelease(value) };
+    if array.is_null() {
+        return None;
+    }
+    // SAFETY: `array` is a live CFArray of window numbers; the description array owns its own values.
+    let descriptions = unsafe { ffi::CGWindowListCreateDescriptionFromArray(array) };
+    // SAFETY: the input array is owned here.
+    unsafe { ffi::CFRelease(array) };
+    let descriptions = ffi::CFArrayGuard(descriptions);
+    if descriptions.0.is_null() {
+        return None;
+    }
+    // SAFETY: the description array is alive for the call.
+    let count = unsafe { ffi::CFArrayGetCount(descriptions.0) };
+    if count < 1 {
+        return None;
+    }
+    // SAFETY: index 0 exists in the array.
+    describe(unsafe { ffi::CFArrayGetValueAtIndex(descriptions.0, 0) })
+}
+
+/// Every on-screen window of every application, front to back, desktop elements left out.
+fn system_list() -> Vec<WindowInfo> {
+    // SAFETY: a plain list query with no relative window; the result is owned here.
+    let raw = ffi::CFArrayGuard(unsafe {
+        ffi::CGWindowListCopyWindowInfo(
+            ffi::LIST_ON_SCREEN_ONLY | ffi::LIST_EXCLUDE_DESKTOP_ELEMENTS,
+            ffi::NULL_WINDOW_ID,
+        )
+    });
+    if raw.0.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: the list is alive for the call.
+    let count = unsafe { ffi::CFArrayGetCount(raw.0) };
+    let mut windows = Vec::with_capacity(count.max(0) as usize);
+    for index in 0..count {
+        // SAFETY: every index below `count` is valid.
+        if let Some(info) = describe(unsafe { ffi::CFArrayGetValueAtIndex(raw.0, index) }) {
+            windows.push(info);
+        }
+    }
+    windows
+}
+
+/// The cached system list; the island's loops ask for it far more often than it changes.
+pub(crate) fn cached_list() -> Vec<WindowInfo> {
+    if let Ok(mut cache) = list_cache().lock() {
+        if let Some((fetched, windows)) = cache.as_ref() {
+            if fetched.elapsed() < LIST_TTL {
+                return windows.clone();
+            }
+        }
+        let windows = system_list();
+        *cache = Some((Instant::now(), windows.clone()));
+        return windows;
+    }
+    system_list()
+}
+
+/// Where the given window is now, own windows through the cached list.
+fn info(window: HWND) -> Option<WindowInfo> {
+    let number = window.number()?;
+    if own_windows().lock().is_ok_and(|map| map.contains_key(&number)) {
+        return lookup(number);
+    }
+    cached_list().into_iter().find(|entry| entry.number == number)
+}
+
+/// Registers an `NSWindow` this process owns, so later calls take the fast path.
+fn remember(number: u32, pointer: usize) {
+    if let Ok(mut map) = own_windows().lock() {
+        map.insert(number, pointer);
+    }
+}
+
+/// The window's `NSWindow` pointer, for the windows this process owns.
+pub(crate) fn native_pointer(window: HWND) -> Option<*mut objc2::runtime::AnyObject> {
+    let number = window.number()?;
+    let pointer = own_windows().lock().ok().and_then(|map| map.get(&number).copied())?;
+    if pointer == 0 {
+        return None;
+    }
+    Some(pointer as *mut objc2::runtime::AnyObject)
+}
+
+/// The handle the rest of the crate passes around, for one of our own windows.
+pub(crate) fn window_handle(window: &WebviewWindow) -> Option<HWND> {
+    let pointer = window.ns_window().ok()?;
+    if pointer.is_null() {
+        return None;
+    }
+    // SAFETY: `pointer` is the window's live NSWindow; `windowNumber` returns a plain integer.
+    let number: isize = unsafe { objc2::msg_send![pointer.cast::<objc2::runtime::AnyObject>(), windowNumber] };
+    let number = u32::try_from(number).ok()?;
+    remember(number, pointer as usize);
+    Some(HWND::from_number(number))
+}
+
+/// The native handle of one of our own windows.
+///
+/// Tauri only exposes `WebviewWindow::hwnd()` on Windows; the shared code asks this
+/// function instead so both platforms answer in the same way.
+pub(crate) fn handle(window: &WebviewWindow) -> Result<HWND, String> {
+    window_handle(window).ok_or_else(|| "the window has no native handle yet".to_string())
+}
+
+/// Every top-level window of every application, front to back.
+pub(crate) fn for_each_top_level_window(mut visit: impl FnMut(HWND)) -> Result<(), String> {
+    for window in cached_list() {
+        if window.layer == 0 {
+            visit(HWND::from_number(window.number));
+        }
+    }
+    Ok(())
+}
+
+/// The window's title; empty without the screen-recording permission for other apps.
+pub(crate) fn window_text(window: HWND, capacity: usize) -> String {
+    let Some(info) = info(window) else {
+        return String::new();
+    };
+    let mut text = info.title;
+    if capacity > 0 && text.chars().count() >= capacity {
+        text = text.chars().take(capacity.saturating_sub(1)).collect();
+    }
+    text
+}
+
+/// macOS has no window classes; empty keeps the callers' checks harmless.
+pub(crate) fn class_name(_window: HWND) -> String {
+    String::new()
+}
+
+/// Windows' owned windows have an owner; on macOS the nearest concept is a sheet,
+/// which the window list does not expose. Reported as unowned.
+pub(crate) fn has_owner(_window: HWND) -> bool {
+    false
+}
+
+/// Windows' `(style, ex_style)`; macOS callers only use it to spot shell windows.
+pub(crate) fn styles(_window: HWND) -> (u32, u32) {
+    (0, 0)
+}
+
+/// Brings a minimized window back; only this process's windows can be reached.
+pub(crate) fn restore_minimized(window: HWND) {
+    let Some(pointer) = native_pointer(window) else {
+        return;
+    };
+    // SAFETY: `pointer` is this process's live NSWindow and the call takes no borrowed state.
+    unsafe {
+        let _: () = objc2::msg_send![pointer, deminiaturize: std::ptr::null_mut::<objc2::runtime::AnyObject>()];
+    }
+}
+
+/// Shows a window whose application asked for it while in the background.
+pub(crate) fn show_async(window: HWND) {
+    let Some(info) = info(window) else {
+        return;
+    };
+    activate_pid(info.pid);
+}
+
+/// The window's frame, in screen coordinates.
+pub(crate) fn window_rect(window: HWND) -> Option<RECT> {
+    info(window).map(|info| info.rect)
+}
+
+/// The whole display the window sits on.
+pub(crate) fn monitor_rect(window: HWND) -> Option<RECT> {
+    let rect = window_rect(window)?;
+    let (_, bounds) = ffi::display_for_rect(ffi::CGRect::new(
+        f64::from(rect.left),
+        f64::from(rect.top),
+        f64::from(rect.right - rect.left).max(1.0),
+        f64::from(rect.bottom - rect.top).max(1.0),
+    ))?;
+    Some(RECT { left: bounds.left(), top: bounds.top(), right: bounds.right(), bottom: bounds.bottom() })
+}
+
+/// Whether two windows share a display.
+pub(crate) fn share_monitor(a: HWND, b: HWND) -> bool {
+    let display_of = |window: HWND| {
+        let rect = window_rect(window)?;
+        ffi::display_for_rect(ffi::CGRect::new(
+            f64::from(rect.left),
+            f64::from(rect.top),
+            f64::from(rect.right - rect.left).max(1.0),
+            f64::from(rect.bottom - rect.top).max(1.0),
+        ))
+        .map(|(display, _)| display)
+    };
+    matches!((display_of(a), display_of(b)), (Some(left), Some(right)) if left == right)
+}
+
+/// The cursor's position in screen coordinates.
+pub(crate) fn cursor_position() -> Option<POINT> {
+    let point = ffi::cursor_location()?;
+    Some(POINT { x: point.x.round() as i32, y: point.y.round() as i32 })
+}
+
+/// Whether the window is on screen.
+pub(crate) fn is_visible(window: HWND) -> bool {
+    info(window).is_some_and(|info| info.onscreen)
+}
+
+/// Whether the window is minimized. The window list does not say; the application
+/// being hidden (all its windows gone from the list) is the closest reading.
+pub(crate) fn is_minimized(window: HWND) -> bool {
+    info(window).is_some_and(|info| !info.onscreen)
+}
+
+/// The window's normal (restored) frame; macOS has no separate restore geometry.
+pub(crate) fn normal_position(window: HWND) -> Option<RECT> {
+    window_rect(window)
+}
+
+/// The frontmost application's front window, or an empty handle.
+pub(crate) fn foreground_window() -> HWND {
+    let Some(pid) = frontmost_pid() else {
+        return HWND::default();
+    };
+    for window in cached_list() {
+        if window.pid == pid && window.layer == 0 {
+            return HWND::from_number(window.number);
+        }
+    }
+    HWND::default()
+}
+
+/// The frontmost application's process id.
+pub(crate) fn frontmost_pid() -> Option<i32> {
+    let class = objc::class("NSWorkspace")?;
+    // SAFETY: `NSWorkspace` is a live class and `sharedWorkspace` returns its singleton.
+    let workspace: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![class, sharedWorkspace] };
+    if workspace.is_null() {
+        return None;
+    }
+    // SAFETY: `frontmostApplication` returns an NSRunningApplication or nil.
+    let app: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![workspace, frontmostApplication] };
+    if app.is_null() {
+        return None;
+    }
+    // SAFETY: a plain property read on a live application object.
+    let pid: i32 = unsafe { objc2::msg_send![app, processIdentifier] };
+    Some(pid)
+}
+
+/// Applications macOS does not let a background process focus need no permission here;
+/// macOS raises windows on request instead of refusing them like Windows does.
+pub(crate) fn allow_set_foreground_window(_process_id: u32) {}
+
+/// Tray icons belong to the application, not to a window; nothing to look up.
+pub(crate) fn notify_icon_exists(_owner: HWND, _id: u32) -> bool {
+    false
+}
+
+/// Brings an application to the front.
+pub(crate) fn activate_pid(pid: i32) -> bool {
+    let Some(class) = objc::class("NSRunningApplication") else {
+        return false;
+    };
+    // SAFETY: `runningApplicationWithProcessId:` returns an application or nil.
+    let app: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![class, runningApplicationWithProcessId: pid] };
+    if app.is_null() {
+        return false;
+    }
+    // `NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps`.
+    // SAFETY: a plain property call on a live application object.
+    let activated: bool = unsafe { objc2::msg_send![app, activateWithOptions: 1usize | 2usize] };
+    activated
+}
+
+/// Brings the window's application (and so the window) to the front.
+pub(crate) fn bring_to_foreground(window: HWND) -> bool {
+    info(window).is_some_and(|info| activate_pid(info.pid))
+}
+
+/// Same as [`bring_to_foreground`]: macOS has no foreground lock to talk past.
+pub(crate) fn force_foreground(window: HWND) -> bool {
+    bring_to_foreground(window)
+}
+
+/// Whether the window's application took the last action; a stand-in for Windows'
+/// "this window may be given the foreground".
+pub(crate) fn activate_from_background(window: HWND) -> bool {
+    bring_to_foreground(window)
+}
+
+/// Whether the window can be clicked: on screen and not a decoration layer.
+pub(crate) fn is_interactive(window: HWND) -> bool {
+    info(window).is_some_and(|info| info.onscreen && info.layer == 0)
+}
+
+/// Bounces the application's Dock icon; the island itself has no Dock entry, so this
+/// only reaches applications that do.
+pub(crate) fn flash(window: HWND) {
+    let Some(info) = info(window) else {
+        return;
+    };
+    if info.pid != std::process::id() as i32 {
+        return;
+    }
+    let Some(class) = objc::class("NSApplication") else {
+        return;
+    };
+    // SAFETY: `sharedApplication` returns the running application singleton.
+    let app: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![class, sharedApplication] };
+    if app.is_null() {
+        return;
+    }
+    // `NSInformationalRequest` is 10; asking twice cancels the first bounce.
+    // SAFETY: a plain request on the live application object.
+    let _: usize = unsafe { objc2::msg_send![app, requestUserAttention: 10usize] };
+}
+
+/// macOS window regions belong to the layered surface; nothing has to be cleared.
+pub(crate) fn clear_window_region(_window: HWND) -> bool {
+    true
+}
+
+/// The show animation is the system's own; it is left alone.
+pub(crate) fn disable_show_animation(_window: HWND) -> bool {
+    false
+}
+
+/// Applies the light/dark appearance to one of our own windows.
+pub(crate) fn set_dark_title_bar(window: HWND, dark: bool) -> bool {
+    let Some(pointer) = native_pointer(window) else {
+        return false;
+    };
+    let Some(class) = objc::class("NSAppearance") else {
+        return false;
+    };
+    let name = if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" };
+    let Some(name) = ffi::cf_string(name) else {
+        return false;
+    };
+    // SAFETY: `name` is a live CFString (toll-free bridged to NSString) and the call
+    // returns an appearance object or nil.
+    let appearance: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![class, appearanceNamed: name] };
+    // SAFETY: the appearance object, if any, was retained by the framework.
+    unsafe { ffi::CFRelease(name) };
+    if appearance.is_null() {
+        return false;
+    }
+    // SAFETY: `pointer` is this process's live NSWindow.
+    let _: () = unsafe { objc2::msg_send![pointer, setAppearance: appearance] };
+    true
+}
+
+/// Every display's bounds, in screen coordinates.
+pub(crate) fn displays() -> Vec<RECT> {
+    ffi::active_displays()
+        .into_iter()
+        .map(|(_, bounds)| RECT { left: bounds.left(), top: bounds.top(), right: bounds.right(), bottom: bounds.bottom() })
+        .collect()
+}

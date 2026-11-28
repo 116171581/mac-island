@@ -1,0 +1,321 @@
+.plugin-market {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.plugin-market__header {
+  display: grid;
+  gap: 0;
+  padding: 0 var(--space-xs);
+}
+
+.plugin-market__hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: calc(12px * var(--island-font-scale, 1));
+  line-height: 1.5;
+}
+
+.plugin-market__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(184px, 100%), 1fr));
+  gap: var(--space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Square tiles; the brand colour only shows as a faint glow behind the icon. */
+.plugin-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 168px;
+  padding: var(--space-xl);
+  --plugin-card-glow: color-mix(in srgb, var(--plugin-accent) 16%, transparent);
+  background:
+    radial-gradient(120px 96px at 34px 30px, var(--plugin-card-glow), transparent 72%),
+    var(--color-white-a04);
+  border: 1px solid var(--color-white-a06);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.plugin-card--with-error { aspect-ratio: auto; }
+
+.plugin-market__updates,
+.plugin-card__update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-md);
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: calc(11.5px * var(--island-font-scale, 1));
+  line-height: 1.5;
+}
+
+.plugin-card__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.plugin-card__settings {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--color-text-subtle);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-circle);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.plugin-card__settings:hover {
+  color: var(--color-text);
+  background: var(--color-white-a08);
+}
+
+.plugin-card__settings:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.plugin-card__error { margin: 0; }
+.plugin-card__retry { margin-left: var(--space-sm); }
+
+/* While a job runs, its progress takes the description's place, so the card keeps its size. */
+.plugin-card__progress {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+  color: var(--color-text-subtle);
+  font-size: calc(11.5px * var(--island-font-scale, 1));
+  line-height: 1.4;
+}
+
+.plugin-card__progress-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-sm);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.plugin-card__cancel {
+  margin-left: auto;
+  padding: 0 var(--space-xs);
+  color: var(--color-accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--corner-xs);
+  font: inherit;
+  cursor: pointer;
+}
+
+.plugin-card__cancel:hover:enabled {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.plugin-card__cancel:disabled {
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+.plugin-card__cancel:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.plugin-card__meter {
+  height: 4px;
+  overflow: hidden;
+  background: var(--color-white-a08);
+  border-radius: var(--radius-pill);
+}
+
+.plugin-card__meter > span {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: inherit;
+  transition: width 200ms linear;
+}
+
+.plugin-card__action:disabled[aria-busy="true"] {
+  color: var(--color-text-subtle);
+  background: var(--color-white-a06);
+  cursor: progress;
+}
+
+.plugin-card:hover {
+  background-color: var(--color-white-a06);
+  border-color: var(--color-white-a08);
+}
+
+.plugin-card__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.plugin-card__icon {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.plugin-card__tile {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--corner-lg);
+  box-shadow: 0 0 0 1px var(--color-white-a08), 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+.plugin-card__check {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: #fff;
+  background: var(--color-light-working);
+  border: 2px solid var(--color-window);
+  border-radius: var(--radius-circle);
+}
+
+.plugin-card__name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: calc(14px * var(--island-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-card__description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-subtle);
+  font-size: calc(11.5px * var(--island-font-scale, 1));
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.plugin-card--disabled {
+  --plugin-card-glow: var(--color-white-a06);
+}
+
+.plugin-card--disabled .plugin-card__tile,
+.plugin-card--disabled .plugin-card__check {
+  filter: grayscale(1);
+  opacity: 0.65;
+}
+
+.plugin-card--disabled .plugin-card__name {
+  color: var(--color-text-muted);
+}
+
+.plugin-card--disabled .plugin-card__description {
+  color: color-mix(in srgb, var(--color-text-subtle) 90%, transparent);
+}
+
+.plugin-card__footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: auto;
+}
+
+.plugin-card__action {
+  display: inline-grid;
+  place-items: center;
+  min-width: 64px;
+  height: 26px;
+  padding: 0 14px;
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  border: 0;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-size: calc(12px * var(--island-font-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.plugin-card__action:enabled:hover {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.plugin-card__action:enabled:active {
+  transform: scale(0.96);
+}
+
+.plugin-card__action:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.plugin-card__action--preview {
+  color: var(--color-text-subtle);
+  background: var(--color-white-a06);
+  cursor: default;
+}
+
+/* Installed: a quiet "Installed" that turns into "Remove" under the pointer or keyboard focus. */
+.plugin-card__action--remove {
+  min-width: 0;
+  padding-inline: var(--space-lg);
+  color: var(--color-text-subtle);
+  background: var(--color-white-a06);
+}
+
+.plugin-card__state,
+.plugin-card__remove {
+  grid-area: 1 / 1;
+  transition: opacity 140ms ease;
+}
+
+.plugin-card__remove {
+  opacity: 0;
+  color: var(--color-error-text);
+}
+
+.plugin-card__action--remove:enabled:hover,
+.plugin-card__action--remove:focus-visible {
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+.plugin-card__action--remove:enabled:hover .plugin-card__state,
+.plugin-card__action--remove:focus-visible .plugin-card__state {
+  opacity: 0;
+}
+
+.plugin-card__action--remove:enabled:hover .plugin-card__remove,
+.plugin-card__action--remove:focus-visible .plugin-card__remove {
+  opacity: 1;
+}

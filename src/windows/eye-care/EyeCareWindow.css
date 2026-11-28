@@ -1,0 +1,10 @@
+/* The card owns the inset, so the whole display reads as one dim break surface. */
+.eye-care-window {
+  height: 100%;
+  display: flex;
+  overflow: auto;
+  color: var(--text-1);
+  background: var(--color-window);
+  font-family: var(--font-ui);
+  font-size: 15px;
+}

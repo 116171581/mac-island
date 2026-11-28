@@ -1,0 +1,16 @@
+[workspace]
+members = [
+    "sdk",
+    "example-hello",
+    "kimi",
+    "grok-bot",
+    "gemini",
+    "zcode",
+    "doubao",
+    "hermes",
+    "office-im",
+    "eye-care",
+    "minimax",
+    "device-battery/engine",
+]
+resolver = "2"

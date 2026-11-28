@@ -1,0 +1,178 @@
+import type { SessionRemoval } from "../../features/agent-status/useHiddenSessions";
+import type { ReactNode } from "react";
+import { MessagesPanel } from "../../features/messages/Messages";
+import type { useQQNotifications } from "../../features/messages/qq-notifications/QQNotifications";
+import type { useWeChatReminders } from "../../features/messages/wechat/WeChatReminders";
+import type { TelegramNotificationsController } from "../../features/messages/telegram/useTelegramNotifications";
+import type { useMail } from "../../features/messages/mail/MailPanel";
+import { TodoNotebook } from "../../features/todos/TodoNotebook";
+import type { useTodos } from "../../features/todos/useTodos";
+import { openSettingsWindow } from "../settings/api";
+import { SettingsPanel } from "../settings/SettingsPanel";
+import "../settings/IslandSettingsPage.css";
+import { TranslationPanel } from "../../features/translation/TranslationPanel";
+import type { BatteryPowerEstimate } from "../../features/battery/powerEstimate";
+import type { BatteryHistory } from "../../features/battery/history";
+import type { BatterySnapshot } from "../../features/battery/snapshot";
+import { BatteryPanel } from "../../features/battery/BatteryPanel";
+import { AgentSessionsPanel } from "../../features/agent-status/AgentSessionsPanel";
+import type { AgentSessionSummary } from "../../features/agent-status/api";
+import type { UnseenSessions } from "../../features/agent-status/useUnseenSessions";
+import type { AgentUsages } from "../../features/agent-status/usage";
+import type { IslandSettings } from "../../features/appearance/types";
+import { ClipboardHistoryPanel } from "../../features/clipboard/ClipboardHistoryPanel";
+import type { useClipboardHistory } from "../../features/clipboard/useClipboardHistory";
+import { MusicPlayerPanel } from "../../features/media/MusicPlayerPanel";
+import type { useMediaState } from "../../features/media/useMediaState";
+import { DeviceDashboard } from "../../features/device-battery/DeviceDashboard";
+import { EyeCareIslandPanel } from "../../features/eye-care/EyeCareIslandPanel";
+import { PluginPanel } from "../../features/plugins/PluginPanel";
+import { FileShelfPanel } from "../../features/file-shelf/FileShelfPanel";
+import type { useFileShelf } from "../../features/file-shelf/useFileShelf";
+import { getTodoScrollStartRows } from "./layout";
+import { isPageEnabled, isPluginPage, pluginIdOfPage } from "./features";
+import type { useIslandAgentAlerts } from "./useIslandAgentAlerts";
+import type { useIslandFeatures } from "./useIslandFeatures";
+import type { useIslandNavigation } from "./useIslandNavigation";
+import type { useMessageView } from "./useMessageView";
+
+type MessageView = ReturnType<typeof useMessageView>;
+type AgentAlerts = ReturnType<typeof useIslandAgentAlerts>;
+
+type IslandPagesProps = {
+  page: ReturnType<typeof useIslandNavigation>["page"];
+  mode: ReturnType<typeof useIslandNavigation>["mode"];
+  settings: IslandSettings;
+  onSettingsChange: (settings: IslandSettings | ((current: IslandSettings) => IslandSettings)) => void;
+  /** Whether settings open in their own window (then this page is not used). */
+  detachedSettings: boolean;
+  onDetachedSettingsChange: (detached: boolean) => void;
+  /** The height the open settings page needs (useSettingsPageHeight). */
+  onSettingsHeight: (height: number) => void;
+  features: ReturnType<typeof useIslandFeatures>["features"];
+  battery?: BatterySnapshot | null;
+  batteryHistory: BatteryHistory;
+  batteryEstimate: BatteryPowerEstimate | null;
+  qqMail: ReturnType<typeof useMail>;
+  qqNotifications: ReturnType<typeof useQQNotifications>;
+  wechatReminders: ReturnType<typeof useWeChatReminders>;
+  telegram: TelegramNotificationsController;
+  messageSource: MessageView["messageSource"];
+  openMessages: MessageView["openMessages"];
+  media: ReturnType<typeof useMediaState>;
+  clipboard: ReturnType<typeof useClipboardHistory>;
+  agentSessions: AgentSessionSummary[];
+  unseenAgentSessions: UnseenSessions;
+  agentRemoval: SessionRemoval;
+  alertedSession: AgentAlerts["alertedSession"];
+  agentApprovals: AgentAlerts["approvals"];
+  agentUsages: AgentUsages;
+  fileShelf: ReturnType<typeof useFileShelf>;
+  isShelfDropping: boolean;
+  notebookProps: ReturnType<typeof useTodos>["notebookProps"];
+};
+
+/** The expanded island's page panels; the one for `page` shows. */
+export function IslandPages({
+  page,
+  mode,
+  settings,
+  onSettingsChange,
+  detachedSettings,
+  onDetachedSettingsChange,
+  onSettingsHeight,
+  features,
+  battery,
+  batteryHistory,
+  batteryEstimate,
+  qqMail,
+  qqNotifications,
+  wechatReminders,
+  telegram,
+  messageSource,
+  openMessages,
+  media,
+  clipboard,
+  agentSessions,
+  unseenAgentSessions,
+  agentRemoval,
+  alertedSession,
+  agentApprovals,
+  agentUsages,
+  fileShelf,
+  isShelfDropping,
+  notebookProps,
+}: IslandPagesProps): ReactNode {
+  const { mediaState, isMediaTrackChanging, mediaCommandError, runMediaCommand, seekTo, calibrate } = media;
+  const {
+    clipboardHistory,
+    copyClipboardHistoryItem,
+    toggleClipboardHistoryFavorite,
+    updateClipboardHistoryItemNote,
+    deleteClipboardHistoryItem,
+    deleteClipboardHistoryItems,
+  } = clipboard;
+  return (
+    <>
+      {page === "settings" && (
+        <div className="island-settings">
+          <SettingsPanel
+            settings={settings}
+            onSettingsChange={onSettingsChange}
+            qqNotifications={qqNotifications}
+            wechatReminders={wechatReminders}
+            detached={detachedSettings}
+            onDetachedChange={onDetachedSettingsChange}
+            onContentHeight={onSettingsHeight}
+          />
+        </div>
+      )}
+      {page === "qq" && (
+        <div className="message-panel">
+          <MessagesPanel qqMail={qqMail} qqNotifications={qqNotifications} wechatReminders={wechatReminders} telegram={telegram} source={messageSource} enabledSources={features} onSourceChange={openMessages} onOpenMailSettings={() => openSettingsWindow("mail")} />
+        </div>
+      )}
+      {page === "music" && (
+        <MusicPlayerPanel
+          mediaState={mediaState}
+          isTrackChanging={isMediaTrackChanging}
+          commandError={mediaCommandError}
+          onOpenSettings={() => openSettingsWindow("music")}
+          onPlayPause={() => void runMediaCommand("media_play_pause")}
+          onNext={() => void runMediaCommand("media_next")}
+          onPrevious={() => void runMediaCommand("media_previous")}
+          onSeek={(positionMs) => void seekTo(positionMs)}
+          onCalibrate={calibrate}
+          lyricsSettings={settings}
+        />
+      )}
+      {page === "clipboard" && (
+        <ClipboardHistoryPanel
+          snapshot={clipboardHistory}
+          hoverPreview={settings.clipboardHoverPreview}
+          onCopyItem={copyClipboardHistoryItem}
+          onToggleFavorite={(id) => void toggleClipboardHistoryFavorite(id)}
+          onUpdateNote={updateClipboardHistoryItemNote}
+          onDeleteItem={(id) => void deleteClipboardHistoryItem(id)}
+          onDeleteItems={deleteClipboardHistoryItems}
+        />
+      )}
+      {page === "agents" && <AgentSessionsPanel sessions={agentSessions} view={settings.agentSessionView} sort={settings.agentSessionSort} group={settings.agentSessionGroup} archiveMotion={settings.agentArchiveMotion} cardEffects={settings.agentCardEffects} hostDisplay={settings.agentHostDisplay} showElapsed={settings.agentShowElapsed} showModel={settings.agentShowModel} showActivity={settings.agentShowActivity} unseen={unseenAgentSessions} removal={agentRemoval} reveal={alertedSession} showUsage={settings.agentShowUsage} usages={agentUsages} approvals={agentApprovals} />}
+      {page === "translation" && <TranslationPanel isOpen={mode === "expanded"} onOpenSettings={() => openSettingsWindow("translation")} />}
+      {page === "battery" && battery && <BatteryPanel snapshot={battery} estimate={batteryEstimate} history={settings.batteryHistoryEnabled ? batteryHistory : null} />}
+      {page === "shelf" && <FileShelfPanel shelf={fileShelf} isDropTarget={isShelfDropping} revealOnDoubleClick={settings.shelfDoubleClick === "reveal"} />}
+      {page === "plugin:device-battery"
+        ? mode === "expanded" && isPageEnabled(page, features) && <DeviceDashboard onOpenSettings={() => openSettingsWindow("devices")} />
+        : page === "plugin:eye-care"
+          ? isPageEnabled(page, features) && <EyeCareIslandPanel />
+          : isPluginPage(page) && <PluginPanel key={page} pluginId={pluginIdOfPage(page)} />}
+      {page === "todo" && (
+        <TodoNotebook
+          {...notebookProps}
+          enableTodoReorder={settings.enableTodoReorder}
+          scrollStartRows={getTodoScrollStartRows(settings.maxPanelHeight)}
+        />
+      )}
+    </>
+  );
+}
