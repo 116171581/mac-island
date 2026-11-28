@@ -22,6 +22,9 @@ export function normalizeBehaviorSettings(settings: LegacyIslandSettings | null 
     todoRotationMode: oneOf(["switch", "scroll"] as const, settings?.todoRotationMode, "switch"),
     todoScrollSpeed: wholeSeconds(settings?.todoScrollSpeed, TODO_SCROLL_SPEED, TODO_SCROLL_SPEED.default),
     messagePreviewSeconds: wholeSeconds(settings?.messagePreviewSeconds, MESSAGE_PREVIEW_SECONDS, MESSAGE_PREVIEW_SECONDS.default),
+    // On unless turned off: on macOS the banner the message arrived in is another app's, and
+    // its own sound depends on that app's settings.
+    messageSound: settings?.messageSound !== false,
     // v3.2.6 opt-ins, all off until chosen: adaptive previews, previews in game mode, timer reminders.
     messageAutoExpand: settings?.messageAutoExpand === true,
     messageExpandMaxWidth: wholeSeconds(settings?.messageExpandMaxWidth, MESSAGE_EXPAND_MAX_WIDTH, MESSAGE_EXPAND_MAX_WIDTH.default),

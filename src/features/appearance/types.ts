@@ -164,6 +164,8 @@ export type IslandSettings = BatteryPreferences & {
   /** Vertical travel in logical pixels per second. */
   todoScrollSpeed: number;
   messagePreviewSeconds: number;
+  /** A new message that pops up on the island also plays a short chime. */
+  messageSound: boolean;
   /** A message preview grows with its text, up to the two sizes below, and scrolls past them. */
   messageAutoExpand: boolean;
   /** Largest width and height (before the collapsed scale) of an adaptive preview. */

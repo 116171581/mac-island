@@ -63,3 +63,8 @@ export function latestMessagePreview(candidates: (MessagePreview | null)[], late
 export function mailBadgeCount(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
+
+/** Tells one message from another: the same message keeps its key, a new one gets a new key. */
+export function messageIdentity(preview: MessagePreview): string {
+  return `${preview.source}:${preview.wechatMessageId ?? preview.telegramId ?? ""}:${preview.receivedAt}`;
+}

@@ -4,9 +4,9 @@ import { TelegramSettingsGroup } from "./TelegramSettingsGroup";
 import { PluginPageGroups } from "./PluginSettingsGroup";
 import { MAIL_OTP_ENABLED } from "../../features/releaseFlags.ts";
 import { SettingsGroup } from "../../components/settings/SettingsGroup";
-import { SettingsLinkButton } from "../../components/settings/SettingsLinkButton";
 import { SettingsRow } from "../../components/settings/SettingsRow";
 import { SettingsToggleRow } from "../../components/settings/SettingsToggleRow";
+import { SettingsLinkButton } from "../../components/settings/SettingsLinkButton";
 import { SettingsSliderRow } from "../../components/settings/SettingsSliderRow";
 import { MESSAGE_EXPAND_MAX_HEIGHT, MESSAGE_EXPAND_MAX_WIDTH, MESSAGE_EXPAND_SECONDS, MESSAGE_PREVIEW_SECONDS } from "../../features/appearance/settingsLimits";
 import type { IslandSettings } from "../../features/appearance/types";
@@ -15,6 +15,7 @@ import { MailConnectForm } from "../../features/messages/mail/MailConnectForm";
 import { MAX_MAIL_ACCOUNTS } from "../../features/messages/mail/mailAccounts";
 import { loadMailAccounts } from "../../features/messages/mail/storage";
 import { useMailAccounts } from "../../features/messages/mail/useMailAccounts";
+import { previewMessageChime } from "../../features/messages/messageChime";
 import { IS_MACOS, IS_WINDOWS } from "../../features/platform.ts";
 import type { QQNotificationsController } from "../../features/messages/qq-notifications/QQNotifications";
 import type { WeChatRemindersController } from "../../features/messages/wechat/WeChatReminders";
@@ -51,6 +52,10 @@ export function MessagesSettingsPage({
           format={(value) => `${value} ${t.settings.expand.secondsUnit}`}
           defaultValue={MESSAGE_PREVIEW_SECONDS.default} resetLabel={t.settings.layout.resetToDefault}
           onChange={(messagePreviewSeconds) => onSettingsChange({ ...settings, messagePreviewSeconds })} />
+        <SettingsToggleRow title={labels.sound}
+          description={<>{labels.soundHint} <SettingsLinkButton onClick={() => previewMessageChime()}>{labels.soundTest}</SettingsLinkButton></>}
+          checked={settings.messageSound}
+          onChange={(messageSound) => onSettingsChange({ ...settings, messageSound })} />
         <NoticeRows settings={settings} onSettingsChange={onSettingsChange} />
       </SettingsGroup>
       {/* Windows reads live toasts and the WeChat window; macOS reads the notifications macOS

@@ -99,6 +99,7 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   todoRotationMode: "switch",
   todoScrollSpeed: TODO_SCROLL_SPEED.default,
   messagePreviewSeconds: MESSAGE_PREVIEW_SECONDS.default,
+  messageSound: true,
   messageAutoExpand: false,
   messageExpandMaxWidth: MESSAGE_EXPAND_MAX_WIDTH.default,
   messageExpandMaxHeight: MESSAGE_EXPAND_MAX_HEIGHT.default,

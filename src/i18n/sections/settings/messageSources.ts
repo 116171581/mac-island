@@ -1,6 +1,9 @@
 export type SettingsMessageSourcesText = {
   previewTitle: string;
   previewSeconds: string;
+  sound: string;
+  soundHint: string;
+  soundTest: string;
   autoExpand: string;
   autoExpandHint: string;
   expandMaxWidth: string;
@@ -26,6 +29,9 @@ export type SettingsMessageSourcesText = {
 export const zhCN: SettingsMessageSourcesText = {
   previewTitle: "岛上通知",
   previewSeconds: "停留时长",
+  sound: "消息提示音",
+  soundHint: "岛上弹出新消息时响一声；关掉后只留画面提醒。",
+  soundTest: "试听",
   autoExpand: "长消息自动展开",
   autoExpandHint: "收到较长的通知时，岛屿随文字变宽变高，直接在岛上读完、选中复制；超过上限后可滚动阅读。",
   expandMaxWidth: "最大宽度",
@@ -49,6 +55,9 @@ export const zhCN: SettingsMessageSourcesText = {
 export const en: SettingsMessageSourcesText = {
   previewTitle: "Island notifications",
   previewSeconds: "Display duration",
+  sound: "Message sound",
+  soundHint: "Plays a short chime when a new message pops up on the island; off leaves the picture alone.",
+  soundTest: "Play",
   autoExpand: "Expand long messages",
   autoExpandHint: "A longer notification grows the island with its text, so you can read and copy it right there; past the limit it scrolls.",
   expandMaxWidth: "Maximum width",

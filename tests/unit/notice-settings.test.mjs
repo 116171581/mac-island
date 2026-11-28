@@ -23,3 +23,10 @@ test("notice size and duration settings clamp and recover from invalid values", 
     assert.equal(normalizeSettings({ [key]: 1000 })[key], max, key);
   }
 });
+
+test("the message sound is on by default and only an explicit off turns it off", () => {
+  for (const value of [undefined, null, "off", 0, {}, true]) {
+    assert.equal(normalizeSettings({ messageSound: value }).messageSound, true);
+  }
+  assert.equal(normalizeSettings({ messageSound: false }).messageSound, false);
+});

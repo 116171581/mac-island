@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collapsedMessageText, latestMessagePreview, mailBadgeCount, messagePreviewText } from "../../src/features/messages/messagePreview.ts";
+import { collapsedMessageText, latestMessagePreview, mailBadgeCount, messageIdentity, messagePreviewText } from "../../src/features/messages/messagePreview.ts";
 import zhCN from "../../src/i18n/locales/zh-CN.ts";
 
 test("collapsed previews use source-specific copy and blank-content fallbacks", () => {
@@ -44,4 +44,19 @@ test("an expired newer message never reveals an older source again", () => {
   assert.equal(latestMessagePreview([older, newer], 200), newer);
   assert.equal(latestMessagePreview([older, null], 200), null);
   assert.equal(latestMessagePreview([{ ...older, receivedAt: 300 }, null], 200).source, "wechat");
+});
+
+test("a message keeps its identity, a new one gets a new one", () => {
+  const first = { source: "qq", title: "好友", body: "在吗", receivedAt: 100 };
+  assert.equal(messageIdentity({ ...first }), messageIdentity(first));
+  assert.notEqual(messageIdentity({ ...first, receivedAt: 101 }), messageIdentity(first));
+  assert.notEqual(messageIdentity({ ...first, source: "wechat" }), messageIdentity(first));
+});
+
+test("two conversations of one source are told apart by their message id", () => {
+  const base = { source: "wechat", title: "小林", body: "在吗", receivedAt: 100 };
+  assert.notEqual(
+    messageIdentity({ ...base, wechatMessageId: "chat-a" }),
+    messageIdentity({ ...base, wechatMessageId: "chat-b" }),
+  );
 });
