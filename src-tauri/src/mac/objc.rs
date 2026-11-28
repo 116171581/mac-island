@@ -86,6 +86,16 @@ pub(crate) fn class_responds(class: &AnyClass, selector: &str) -> bool {
     class.class_method(objc2::runtime::Sel::register(&name)).is_some()
 }
 
+/// Runs an Objective-C call, turning an exception into `None` instead of ending the process.
+///
+/// AppKit answers a selector a class does not have with `NSInvalidArgumentException`, and a
+/// foreign exception unwinding into Rust aborts the whole app: a misnamed selector once took
+/// the island down the moment it read the now-playing app. The calls this tree hand-writes
+/// selectors for go through here, so the same mistake costs one empty read instead.
+pub(crate) fn guarded<T>(call: impl FnOnce() -> T) -> Option<T> {
+    objc2::exception::catch(std::panic::AssertUnwindSafe(call)).ok()
+}
+
 /// Reads an `NSString` as a Rust string. `None` for nil or non-UTF-8 text.
 pub(crate) fn string_from(value: *mut AnyObject) -> Option<String> {
     if value.is_null() {
@@ -118,5 +128,21 @@ pub(crate) fn nsstring(text: &str) -> Option<*mut AnyObject> {
         None
     } else {
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selector_that_is_not_there_answers_empty_instead_of_aborting() {
+        let class = class("NSObject").expect("NSObject is always loaded");
+        let sent = guarded(|| {
+            // SAFETY: `guarded` is what contains the exception this selector raises, which is
+            // the point of the test: without it the process ends here.
+            let _: *mut AnyObject = unsafe { objc2::msg_send![class, thisSelectorDoesNotExist] };
+        });
+        assert!(sent.is_none());
     }
 }

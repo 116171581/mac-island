@@ -39,11 +39,14 @@ pub(crate) fn is_shift_down() -> bool {
 }
 
 fn pressed_buttons() -> usize {
-    let Some(class) = objc::class("NSEvent") else {
-        return 0;
-    };
-    // SAFETY: `pressedMouseButtons` is a class method returning a bit mask.
-    unsafe { objc2::msg_send![class, pressedMouseButtons] }
+    objc::guarded(|| {
+        let Some(class) = objc::class("NSEvent") else {
+            return 0;
+        };
+        // SAFETY: `pressedMouseButtons` is a class method returning a bit mask.
+        unsafe { objc2::msg_send![class, pressedMouseButtons] }
+    })
+    .unwrap_or(0)
 }
 
 /// Why a click on `target` would go wrong, or `None` when it is safe.

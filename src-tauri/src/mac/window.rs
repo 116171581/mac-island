@@ -374,6 +374,10 @@ pub(crate) fn foreground_window() -> HWND {
 
 /// The frontmost application's process id.
 pub(crate) fn frontmost_pid() -> Option<i32> {
+    objc::guarded(frontmost_pid_unguarded).flatten()
+}
+
+fn frontmost_pid_unguarded() -> Option<i32> {
     let class = objc::class("NSWorkspace")?;
     // SAFETY: `NSWorkspace` is a live class and `sharedWorkspace` returns its singleton.
     let workspace: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![class, sharedWorkspace] };
@@ -401,6 +405,10 @@ pub(crate) fn notify_icon_exists(_owner: HWND, _id: u32) -> bool {
 
 /// Brings an application to the front.
 pub(crate) fn activate_pid(pid: i32) -> bool {
+    objc::guarded(|| activate_pid_unguarded(pid)).unwrap_or(false)
+}
+
+fn activate_pid_unguarded(pid: i32) -> bool {
     let Some(class) = objc::class("NSRunningApplication") else {
         return false;
     };
@@ -448,6 +456,10 @@ pub(crate) fn is_interactive(window: HWND) -> bool {
 /// Bounces the application's Dock icon; the island itself has no Dock entry, so this
 /// only reaches applications that do.
 pub(crate) fn flash(window: HWND) {
+    objc::guarded(|| flash_unguarded(window));
+}
+
+fn flash_unguarded(window: HWND) {
     let Some(info) = info(window) else {
         return;
     };
@@ -479,6 +491,10 @@ pub(crate) fn disable_show_animation(_window: HWND) -> bool {
 
 /// Applies the light/dark appearance to one of our own windows.
 pub(crate) fn set_dark_title_bar(window: HWND, dark: bool) -> bool {
+    objc::guarded(|| set_dark_title_bar_unguarded(window, dark)).unwrap_or(false)
+}
+
+fn set_dark_title_bar_unguarded(window: HWND, dark: bool) -> bool {
     let Some(pointer) = native_pointer(window) else {
         return false;
     };

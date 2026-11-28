@@ -62,26 +62,32 @@ pub(crate) fn running_app_info(pid: i32) -> Option<(String, String)> {
     if pid <= 0 {
         return None;
     }
-    let class = objc::class("NSRunningApplication")?;
-    if !objc::class_responds(class, "runningApplicationWithProcessIdentifier:") {
-        return None;
-    }
-    // SAFETY: the class method returns a live NSRunningApplication or nil.
-    let app: *mut objc2::runtime::AnyObject = unsafe {
-        objc2::msg_send![class, runningApplicationWithProcessIdentifier: pid]
-    };
-    if app.is_null() {
-        return None;
-    }
-    // SAFETY: the call returns an NSString or nil on a live application object.
-    let name = objc::string_from(unsafe { objc2::msg_send![app, localizedName] });
-    // SAFETY: same call, same live application object; the result is an NSString or nil.
-    let bundle = objc::string_from(unsafe { objc2::msg_send![app, bundleIdentifier] });
-    name.map(|name| (name, bundle.unwrap_or_default()))
+    objc::guarded(|| {
+        let class = objc::class("NSRunningApplication")?;
+        if !objc::class_responds(class, "runningApplicationWithProcessIdentifier:") {
+            return None;
+        }
+        // SAFETY: the class method returns a live NSRunningApplication or nil.
+        let app: *mut objc2::runtime::AnyObject =
+            unsafe { objc2::msg_send![class, runningApplicationWithProcessIdentifier: pid] };
+        if app.is_null() {
+            return None;
+        }
+        // SAFETY: the call returns an NSString or nil on a live application object.
+        let name = objc::string_from(unsafe { objc2::msg_send![app, localizedName] });
+        // SAFETY: same call, same live application object; the result is an NSString or nil.
+        let bundle = objc::string_from(unsafe { objc2::msg_send![app, bundleIdentifier] });
+        name.map(|name| (name, bundle.unwrap_or_default()))
+    })
+    .flatten()
 }
 
 /// Executable paths of every application the workspace knows about.
 pub(crate) fn running_app_paths() -> Vec<String> {
+    objc::guarded(running_app_paths_unguarded).unwrap_or_default()
+}
+
+fn running_app_paths_unguarded() -> Vec<String> {
     let mut paths = Vec::new();
     let Some(class) = objc::class("NSWorkspace") else {
         return paths;

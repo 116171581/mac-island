@@ -65,7 +65,7 @@ windows-future = { version = "0.2", features = ["std"] }
 block2 = "0.6"
 keyring = { version = "4.2", default-features = false, features = ["v1", "apple-native-keyring-store"] }
 ndarray = "0.16"
-objc2 = "0.6"
+objc2 = { version = "0.6", features = ["exception"] }
 objc2-core-foundation = "0.3"
 objc2-foundation = "0.3"
 # Delivered notifications from Notification Center are binary property lists (notifications_mac).
