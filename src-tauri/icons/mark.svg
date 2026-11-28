@@ -6,12 +6,14 @@
       <stop offset="1" stop-color="#F1F6FC"/>
     </linearGradient>
     <linearGradient id="capsule" x1="0" y1="21" x2="0" y2="43" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#59BDFF"/>
-      <stop offset="1" stop-color="#2E9BEA"/>
+      <stop offset="0" stop-color="#BEE6FF"/>
+      <stop offset="0.55" stop-color="#8FD2FA"/>
+      <stop offset="1" stop-color="#6BBBF2"/>
     </linearGradient>
   </defs>
   <rect x="1" y="1" width="62" height="62" rx="14" fill="url(#plate)"/>
   <rect x="11" y="21" width="42" height="22" rx="11" fill="url(#capsule)"/>
+  <rect x="13.5" y="23.5" width="37" height="8" rx="4" fill="#FFFFFF" opacity="0.28"/>
   <circle cx="22" cy="32" r="4" fill="#6ABF9B"/>
-  <path d="M33 32H43" stroke="#23262C" stroke-width="4" stroke-linecap="round"/>
+  <path d="M33 32H43" stroke="#2C3A46" stroke-width="4" stroke-linecap="round"/>
 </svg>
