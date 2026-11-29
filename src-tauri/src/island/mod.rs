@@ -348,6 +348,8 @@ macro_rules! tauri_commands {
             crate::island::outside_click::set_island_outside_click_watch,
             crate::island::glass_capture::start_glass_capture,
             crate::island::glass_capture::set_glass_capture_region,
+            crate::island::glass_capture::set_glass_backdrop_region,
+            crate::island::glass_capture::set_glass_capture_attention,
             crate::island::glass_capture::stop_glass_capture,
         ] $($rest)*)
     };

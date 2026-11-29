@@ -118,6 +118,26 @@
   height: 100%;
 }
 
+/*
+ * macOS (useGlassCapture.ts answers "native"): the window server blurs behind the island itself
+ * (mac/vibrancy.rs), so the pane covers the island's own box instead of a captured picture of the
+ * window, and no canvas is drawn. The tint, the frosted wash and the grain lie over that blur as
+ * they lie over a frame; the veil is a fixed one, because there is no picture to measure the
+ * backdrop's brightness from, and it is the island's own tone that decides whether it is needed
+ * (white text over a bright desktop is what it is for).
+ */
+:root[data-glass-backdrop="native"] .island__glass-backdrop {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  --glass-contrast: calc((1 - var(--is-light)) * 0.22);
+}
+
+:root[data-glass-backdrop="native"] .island__glass-backdrop canvas {
+  display: none;
+}
+
 .island__glass-backdrop::before,
 .island__glass-backdrop::after {
   content: "";

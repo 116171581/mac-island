@@ -27,6 +27,17 @@ pub(crate) fn is_any_button_down() -> bool {
     pressed_buttons() != 0
 }
 
+/// Seconds since the session's last input event, whatever it was.
+///
+/// The glass uses it to tell "the user is doing something, so the screen behind the island may be
+/// changing" from "nobody is here": reading the screen has to stop in the second case, or macOS
+/// keeps showing its screen-recording indicator and the capture burns power for a picture that
+/// cannot have moved.
+pub(crate) fn seconds_since_input() -> f64 {
+    // SAFETY: a plain query of the session's event source; the answer is a plain interval.
+    unsafe { ffi::CGEventSourceSecondsSinceLastEventType(ffi::EVENT_SOURCE_COMBINED, ffi::ANY_INPUT_EVENT_TYPE) }
+}
+
 /// Whether a modifier that starts a system gesture (Control, Option or Command) is held.
 pub(crate) fn is_shortcut_modifier_down() -> bool {
     let flags = ffi::current_modifier_flags();

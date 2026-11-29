@@ -177,6 +177,7 @@ extern "C" {
     pub(crate) fn CGEventPost(tap: u32, event: CGEventRef);
     pub(crate) fn CGEventSourceCreate(state: i32) -> CGEventSourceRef;
     pub(crate) fn CGEventSourceFlagsState(state: i32) -> u64;
+    pub(crate) fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
 
     pub(crate) fn CGImageGetWidth(image: CGImageRef) -> usize;
     pub(crate) fn CGImageGetHeight(image: CGImageRef) -> usize;
@@ -736,6 +737,9 @@ pub(crate) fn current_modifier_flags() -> u64 {
     // SAFETY: a plain state query.
     unsafe { CGEventSourceFlagsState(EVENT_SOURCE_COMBINED) }
 }
+
+/// `kCGAnyInputEventType`: every keyboard, mouse and tablet event.
+pub(crate) const ANY_INPUT_EVENT_TYPE: u32 = u32::MAX;
 
 /// Reads a signed 32-bit integer written by `proc_pidinfo`-style calls.
 pub(crate) fn int_from_c_void(value: *const core::ffi::c_void) -> Option<i64> {

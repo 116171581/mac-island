@@ -85,20 +85,55 @@ export type IslandInteraction = {
   clickThrough: boolean;
 };
 
-/** 对应 src-tauri/src/island/glass_capture.rs 的 GlassCaptureRegion：岛屿在窗口里的区域，物理像素。 */
+/** 对应 src-tauri/src/island/glass_capture/mod.rs 的 GlassCaptureRegion：岛屿在窗口里的区域，物理像素。 */
 export type GlassCaptureRegion = { left: number; top: number; width: number; height: number };
 
 /**
- * Starts the glass's live backdrop: frames come to `onFrame` as raw bytes (glassFrame.ts).
- * False where the island cannot be left out of the capture; the glass stays a tint then.
+ * 对应同一个模块的 GlassBackdropRegion：岛屿自己的框在窗口里的位置，点（CSS 像素），带上自己的两个圆角。
+ */
+export type GlassBackdropRegion = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  radiusTop: number;
+  radiusBottom: number;
+};
+
+/**
+ * How the glass gets its live backdrop (glass_capture/mod.rs): "native", where the window server
+ * blurs behind the island itself and the page only says where it is; "capture", where frames come
+ * to `onFrame` as raw bytes (glassFrame.ts); "unsupported", where the glass stays a tint.
+ */
+export type GlassBackdropMode = "native" | "capture" | "unsupported";
+
+/**
+ * Starts the glass's live backdrop and answers how the page gets it.
  */
 export function startGlassCapture(onFrame: Channel<ArrayBuffer | number[]>) {
-  return invoke<boolean>("start_glass_capture", { onFrame });
+  return invoke<GlassBackdropMode>("start_glass_capture", { onFrame });
 }
 
 /** null pauses the capture (the island tucked away). */
 export function setGlassCaptureRegion(region: GlassCaptureRegion | null, blur: number) {
   return invoke("set_glass_capture_region", { region, blur });
+}
+
+/**
+ * Whether the opened island is being looked at. Its backdrop stays live then even while the user
+ * sits still; collapsed, the capture stops once nothing behind the island moves (glass_capture/).
+ */
+export function setGlassCaptureAttention(active: boolean) {
+  return invoke("set_glass_capture_attention", { active });
+}
+
+/**
+ * Where the island's own box is, for the native backdrop: its frame, its corner radii and the blur
+ * strength (0–100). Null hides it (the island tucked away); `lightTone` picks the system material
+ * for the island's own tone. False where the platform has no native backdrop.
+ */
+export function setGlassBackdropRegion(region: GlassBackdropRegion | null, strength: number, lightTone: boolean) {
+  return invoke<boolean>("set_glass_backdrop_region", { region, strength, lightTone });
 }
 
 export function stopGlassCapture() {
