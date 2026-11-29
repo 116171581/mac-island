@@ -151,7 +151,9 @@ snapshot fields match the Windows build, so the frontend has no platform branch.
 监听线程每 250 ms 只看一遍数据库和它的 `-wal` 的大小与修改时间（屏幕锁着或显示器睡着时降到 1 秒），
 文件变了才真的查询。QQ 和微信
 对同一个会话复用同一条通知，系统重写它时可能换一个记录编号、也可能就地改写，所以「有没有新消
-息」看的是每条记录的内容指纹（送达时间 + 数据长度），不是记录编号。读库失败分两类：系统拒绝
+息」看的是每条记录的内容指纹（送达时间 + 数据长度），不是记录编号。记录编号也不代表送达先后
+（实测同一次写入里的十条消息，编号顺序是 6、9、2、4、7、10、5、3、1、8），所以一次读到的多条
+先按送达时间排一遍再应用：列表和收起态预览里的「最新一条」都按送达时间算。读库失败分两类：系统拒绝
 （没有完全磁盘访问）退避 10 秒并提示授权，数据库正被写入之类的临时失败 0.4 秒后重试（先前一律
 退避 10 秒，提醒会因此晚几秒甚至丢掉）。日志里 `[messages] read state=…` 记读取结果与系统给出
 的原因，`[messages] delivered source=qq lag_ms=…` 记从系统送达算起的延迟。
@@ -170,7 +172,10 @@ The listener looks at the size and modification time of the database and its wri
 250 ms — once a second while the screen is locked or the display is asleep — and queries only when
 either changed. QQ and WeChat reuse one notification per conversation,
 and the system may rewrite it as another row or in place, so a message is recognized by a fingerprint
-of the record's contents — delivery time and payload length — rather than its record id. A refused
+of the record's contents — delivery time and payload length — rather than its record id, and the id
+does not follow delivery order either (measured: the ten messages of one write came back by id as
+6, 9, 2, 4, 7, 10, 5, 3, 1, 8), so one read is sorted by delivery time before it is applied: the
+lists and the collapsed preview take the newest delivery time as the newest message. A refused
 database backs off ten seconds and asks for Full Disk Access, while a failure such as a database
 mid-write retries after 0.4 s. `[messages] read state=…` and `[messages] delivered source=qq
 lag_ms=…` in the app log tell what a read did and how late it was.

@@ -2,6 +2,7 @@
 
 use super::{
     reader::{self, Record, Source},
+    service::arrival_order,
     state::{Health, QQStatus, State, WeChatStatus},
 };
 
@@ -158,6 +159,69 @@ fn wechat_attention_only_moves_forward() {
     assert_eq!(snapshot.messages[1].received_at, 2_001);
     assert_eq!(snapshot.messages[2].received_at, 2_000);
     assert_eq!(snapshot.last_attention_at, Some(2_002));
+}
+
+/// The database lists rows by record id, and on macOS that is not the order they were delivered
+/// in: the ten messages of one real burst (2026-11-29) came back by id as 6, 9, 2, 4, 7, 10, 5,
+/// 3, 1, 8. Applying them as they came put "6" on top of the island's list and carried it in the
+/// preview while "10" was the newest, which is what made the newest message look missing.
+#[test]
+fn a_burst_is_listed_newest_first_by_delivery_time() {
+    let mut state = State::default();
+    state.set_wechat_enabled(true);
+    state.set_health(reading());
+    assert!(state.set_preview_enabled(true));
+    let mut burst = vec![
+        wechat_record(9301, "李四", "6", 6_000),
+        wechat_record(9300, "李四", "9", 9_000),
+        wechat_record(9299, "李四", "2", 2_000),
+        wechat_record(9298, "李四", "4", 4_000),
+        wechat_record(9297, "李四", "7", 7_000),
+        wechat_record(9295, "李四", "10", 10_000),
+        wechat_record(9293, "李四", "5", 5_000),
+        wechat_record(9292, "李四", "3", 3_000),
+        wechat_record(9291, "李四", "1", 1_000),
+        wechat_record(9290, "李四", "8", 8_000),
+    ];
+    arrival_order(&mut burst);
+    for record in burst {
+        state.record(record);
+    }
+    let snapshot = state.wechat_snapshot();
+    let bodies = snapshot
+        .messages
+        .iter()
+        .map(|message| message.body.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(bodies, ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"]);
+    // What the preview carries: the newest by delivery time, which the frontend recognizes as the
+    // reminder it has not seen yet.
+    assert_eq!(snapshot.messages[0].received_at, snapshot.last_attention_at.expect("attention"));
+}
+
+/// QQ goes through the same read and the same ordering, so its list is newest first too: the
+/// per-message notification ids macOS writes say nothing about arrival order either.
+#[test]
+fn a_qq_burst_is_listed_newest_first_by_delivery_time() {
+    let mut state = State::default();
+    state.set_qq_enabled(true);
+    state.set_health(reading());
+    let mut burst = vec![
+        qq_record(41, "甲", "3", 3_000),
+        qq_record(40, "乙", "1", 1_000),
+        qq_record(42, "丙", "2", 2_000),
+    ];
+    arrival_order(&mut burst);
+    let newest = burst.last().map(|record| record.id.to_string());
+    for record in burst {
+        state.record(record);
+    }
+    let items = state.qq_snapshot().items;
+    let titles = items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>();
+    assert_eq!(titles, ["甲", "丙", "乙"]);
+    assert_eq!(items[0].created_at, 3_000);
+    // `publish` takes the last reminder applied in the batch as the one to preview.
+    assert_eq!(newest, Some(items[0].id.clone()));
 }
 
 #[test]

@@ -235,6 +235,8 @@ impl State {
     }
 
     fn record_wechat(&mut self, record: Record) -> Delivery {
+        // The listener applies one read oldest first (see `service::arrival_order`), so what is
+        // inserted here is newer than everything already in the list.
         // Attention values only ever grow: the island opens its preview when a new one appears,
         // and two messages in the same millisecond must not look like the same reminder.
         let received_at = record.received_at.max(

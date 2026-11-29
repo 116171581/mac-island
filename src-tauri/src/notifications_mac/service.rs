@@ -179,7 +179,8 @@ impl Watch {
             Err(failure) => return report_failure(service, failure),
         };
         self.settle(stamp);
-        let records = self.changed(&entries);
+        let mut records = self.changed(&entries);
+        arrival_order(&mut records);
         publish(service, &records)
     }
 
@@ -239,6 +240,16 @@ impl Watch {
     }
 }
 
+/// Puts one read into arrival order, oldest first. The database lists rows by record id, and on
+/// macOS that is not the order the notifications were delivered in: one write can hold a burst
+/// whose ids interleave freely (measured 2026-11-29: the ten messages of one burst came back by id
+/// as 6, 9, 2, 4, 7, 10, 5, 3, 1, 8, which put "6" on top of the island's list and in the preview
+/// while "10" was the newest). Every list is built by putting each applied record on top, so a
+/// batch is applied oldest first; ties keep the database's own order.
+pub(super) fn arrival_order(records: &mut [Record]) {
+    records.sort_by_key(|record| record.received_at);
+}
+
 /// Publishes what a successful read changed. Returns how long to wait before the next read.
 fn publish(service: &Service, records: &[Record]) -> Duration {
     let mut health_changed = false;
@@ -249,7 +260,10 @@ fn publish(service: &Service, records: &[Record]) -> Duration {
         health_changed |= state.set_health(Health::ready());
         for record in records {
             let delivery = state.record(record.clone());
-            newest_qq = newest_qq.or(delivery.newest_qq);
+            // The batch is applied oldest first, so the last reminder seen is the newest one.
+            if let Some(id) = delivery.newest_qq {
+                newest_qq = Some(id);
+            }
             qq_changed |= delivery.qq_changed;
             wechat_changed |= delivery.wechat_changed;
         }
