@@ -195,20 +195,25 @@ pub(crate) fn start(app: &AppHandle) {
         let mut previous = None;
         let mut tracker = Tracker::default();
         loop {
-            let observation = read(&app, &mut tracker);
-            let next = observation.state;
-            let changed = {
-                let mut state = STATE.lock().unwrap_or_else(|poison| poison.into_inner());
-                std::mem::replace(&mut *state, next) != next
-            };
-            if changed {
-                let _ = app.emit(FOREGROUND_FULLSCREEN_CHANGED_EVENT, next);
+            // A quiet console — the screen locked or the display asleep — has no full-screen app
+            // in front worth looking for, and this check is the island's heaviest timer (it walks
+            // the window list). The answer is cached, so asking costs no syscall.
+            if !crate::platform::power::console_quiet() {
+                let observation = read(&app, &mut tracker);
+                let next = observation.state;
+                let changed = {
+                    let mut state = STATE.lock().unwrap_or_else(|poison| poison.into_inner());
+                    std::mem::replace(&mut *state, next) != next
+                };
+                if changed {
+                    let _ = app.emit(FOREGROUND_FULLSCREEN_CHANGED_EVENT, next);
+                }
+                let evidence = (observation.signal, observation.covered, observation.reason,
+                    observation.browser, next.browser_on_island_monitor,
+                    (next.active || observation.browser).then_some(observation.process_id));
+                if changed || previous != Some(evidence) { observation.record(); }
+                previous = Some(evidence);
             }
-            let evidence = (observation.signal, observation.covered, observation.reason,
-                observation.browser, next.browser_on_island_monitor,
-                (next.active || observation.browser).then_some(observation.process_id));
-            if changed || previous != Some(evidence) { observation.record(); }
-            previous = Some(evidence);
             thread::sleep(POLL_INTERVAL);
         }
     });

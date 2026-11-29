@@ -9,10 +9,10 @@
 
 use std::{
     collections::HashMap,
-    io::{BufReader, Read},
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{mpsc, Mutex, OnceLock},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{mpsc, Mutex, OnceLock, PoisonError},
     time::Duration,
 };
 
@@ -25,6 +25,8 @@ const DYLIB: &str = "MediaRemoteHelper.dylib";
 const PERL: &str = "/usr/bin/perl";
 /// How long one bridged read may take; the bridge itself stops waiting after 900 ms.
 const WAIT: Duration = Duration::from_millis(1500);
+/// What the bridge prints after one answer, so the client knows the answer ended.
+const END: &str = "--FI-END--";
 
 /// One parsed bridge answer: the `KEY=value` lines, without the escapes.
 type Fields = HashMap<String, String>;
@@ -37,6 +39,17 @@ type CachedArtwork = (String, Option<Artwork>);
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 /// The cover art of the track it was read for: the field is big, so it is read once per track.
 static ARTWORK: Mutex<Option<CachedArtwork>> = Mutex::new(None);
+/// The bridge process, started on the first read. Loading the interpreter and the library costs
+/// about ten milliseconds — a fifth of the island's whole idle load — and every read paid it:
+/// one process now answers all of them, one request at a time over its stdin.
+static BRIDGE_PROCESS: Mutex<Option<BridgeProcess>> = Mutex::new(None);
+
+/// One long-lived bridge process and the answers it has sent back.
+struct BridgeProcess {
+    child: Child,
+    stdin: ChildStdin,
+    answers: mpsc::Receiver<String>,
+}
 
 /// What one bridged read found.
 pub(crate) enum Outcome {
@@ -64,36 +77,75 @@ fn dir() -> Option<&'static Path> {
 }
 
 /// Runs the bridge once; `None` when it could not be started or outlived [`WAIT`].
+///
+/// The process is kept between reads and restarted when it dies or stalls, which also drops the
+/// answer a timed-out request may still have been waiting for.
 fn run(dir: &Path, artwork: bool) -> Option<String> {
-    let mut command = Command::new(PERL);
-    command
+    let mut slot = BRIDGE_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+    for attempt in 0..2 {
+        if slot.is_none() {
+            *slot = start(dir);
+        }
+        let bridge = slot.as_mut()?;
+        if let Some(answer) = ask(bridge, artwork) {
+            return Some(answer);
+        }
+        if let Some(mut dead) = slot.take() {
+            let _ = dead.child.kill();
+            let _ = dead.child.wait();
+        }
+        if attempt == 1 {
+            return None;
+        }
+    }
+    None
+}
+
+/// Starts the bridge in its serving mode, with a thread that turns its output into answers.
+fn start(dir: &Path) -> Option<BridgeProcess> {
+    let mut child = Command::new(PERL)
         .arg(dir.join(BRIDGE))
         .arg(dir.join(DYLIB))
-        .stdin(Stdio::null())
+        .arg("--serve")
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if artwork {
-        command.arg("--artwork");
-    }
-    let mut child = command.spawn().ok()?;
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
-    let (sender, receiver) = mpsc::channel();
+    let (sender, answers) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = BufReader::new(stdout).read_to_string(&mut text);
-        let _ = sender.send(text);
+        let mut reader = BufReader::new(stdout);
+        let mut answer = String::new();
+        loop {
+            answer.clear();
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    // The process is gone; the reader waits for the next one.
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {}
+                }
+                if line.trim_end() == END {
+                    break;
+                }
+                answer.push_str(&line);
+            }
+            if sender.send(std::mem::take(&mut answer)).is_err() {
+                return;
+            }
+        }
     });
-    match receiver.recv_timeout(WAIT) {
-        Ok(text) => {
-            let _ = child.wait();
-            Some(text)
-        }
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            None
-        }
-    }
+    Some(BridgeProcess { child, stdin, answers })
+}
+
+/// Asks the running bridge for one session.
+fn ask(bridge: &mut BridgeProcess, artwork: bool) -> Option<String> {
+    let request = if artwork { "artwork\n" } else { "plain\n" };
+    bridge.stdin.write_all(request.as_bytes()).ok()?;
+    bridge.stdin.flush().ok()?;
+    bridge.answers.recv_timeout(WAIT).ok()
 }
 
 /// Reads the current session through the bridge.

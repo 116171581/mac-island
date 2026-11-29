@@ -20,8 +20,15 @@ use super::{
 /// How often the database's files are looked at while a switch is on. macOS writes a delivery into
 /// the database about five seconds after the banner (measured 2026-11-29: three notifications sent
 /// two seconds apart all landed in one write five seconds after the last), and the write itself is
-/// the only sign there is; this is how long the island takes to notice it.
-const TOUCH_INTERVAL: Duration = Duration::from_millis(120);
+/// the only sign there is; this is how long the island takes to notice it. It is a quarter of a
+/// second rather than the tenth it was: the system's own five seconds dominate the wait, so the
+/// difference cannot be seen, while the file stamps are read two and a half times a second
+/// instead of eight (measured 2026-11-29: the whole idle load is a few tenths of a percent).
+const TOUCH_INTERVAL: Duration = Duration::from_millis(250);
+/// How often the files are looked at while the console is quiet — the screen locked or the display
+/// asleep. A delivery still lands within a second of the user coming back, and the machine is not
+/// woken four times a second while nobody is there.
+const QUIET_INTERVAL: Duration = Duration::from_secs(1);
 /// How long a read waits while the files have not changed at all: the fallback behind the stamp, in
 /// case a delivery ever lands without touching either file.
 const IDLE_READ_INTERVAL: Duration = Duration::from_secs(5);
@@ -165,7 +172,7 @@ impl Watch {
         // waiting at the next look, instead of sitting unnoticed until the idle read comes around.
         let stamp = reader::stamp();
         if self.settled(stamp) {
-            return TOUCH_INTERVAL;
+            return touch_interval();
         }
         let entries = match reader::current() {
             Ok(entries) => entries,
@@ -263,7 +270,18 @@ fn publish(service: &Service, records: &[Record]) -> Duration {
         }
     }
     records.iter().for_each(log_delivery);
-    TOUCH_INTERVAL
+    touch_interval()
+}
+
+/// How long to wait before looking at the database again. A locked screen or a sleeping display
+/// means the user is not there to read the message: the island takes its time, and the answer is
+/// cached, so asking costs nothing.
+fn touch_interval() -> Duration {
+    if crate::platform::power::console_quiet() {
+        QUIET_INTERVAL
+    } else {
+        TOUCH_INTERVAL
+    }
 }
 
 fn report_failure(service: &Service, failure: Failure) -> Duration {

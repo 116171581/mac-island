@@ -148,7 +148,8 @@ app nor its files are touched, so there is no account risk; the app needs Full D
 Settings → Privacy & Security) and a restart before messages can be read. Commands, events and
 snapshot fields match the Windows build, so the frontend has no platform branch.
 
-监听线程每 120 ms 只看一遍数据库和它的 `-wal` 的大小与修改时间，文件变了才真的查询。QQ 和微信
+监听线程每 250 ms 只看一遍数据库和它的 `-wal` 的大小与修改时间（屏幕锁着或显示器睡着时降到 1 秒），
+文件变了才真的查询。QQ 和微信
 对同一个会话复用同一条通知，系统重写它时可能换一个记录编号、也可能就地改写，所以「有没有新消
 息」看的是每条记录的内容指纹（送达时间 + 数据长度），不是记录编号。读库失败分两类：系统拒绝
 （没有完全磁盘访问）退避 10 秒并提示授权，数据库正被写入之类的临时失败 0.4 秒后重试（先前一律
@@ -157,7 +158,8 @@ snapshot fields match the Windows build, so the frontend has no platform branch.
 
 提醒的延迟几乎全在 macOS 那一侧：实测（2026-11-29）三条相隔 2 秒的通知是在最后一条之后 5.1 秒
 一次性写进数据库的，落库时间记的仍是原本的送达时刻——横幅出现后的这 5 秒里，读数据库拿不到任何
-内容，岛自己做的那一段现在是 0.1 秒上下。
+内容，岛自己做的那一段现在是 0.3 秒上下（其中文件被看一眼的间隔占 0.25 秒，当初的 0.12 秒省下来的
+那一点点延迟在 5 秒面前看不出来，而每秒被唤醒的次数少了七成）。
 
 要绕开这 5 秒只有一条路：用辅助功能读屏幕上的横幅（`NotificationCenter` 的 AX 元素），横幅一出现
 就能拿到标题与正文，约 0.2 秒。代价是它依赖辅助功能权限，而且「勿扰」时横幅不出现就什么都读不到
@@ -165,7 +167,8 @@ snapshot fields match the Windows build, so the frontend has no platform branch.
 先留着这个选项（2026-11-29）。
 
 The listener looks at the size and modification time of the database and its write-ahead log every
-120 ms and queries only when either changed. QQ and WeChat reuse one notification per conversation,
+250 ms — once a second while the screen is locked or the display is asleep — and queries only when
+either changed. QQ and WeChat reuse one notification per conversation,
 and the system may rewrite it as another row or in place, so a message is recognized by a fingerprint
 of the record's contents — delivery time and payload length — rather than its record id. A refused
 database backs off ten seconds and asks for Full Disk Access, while a failure such as a database
@@ -175,7 +178,7 @@ lag_ms=…` in the app log tell what a read did and how late it was.
 The delay is almost entirely macOS's own: measured on 2026-11-29, three notifications two seconds
 apart reached the database in one write 5.1 s after the last one, still carrying their original
 delivery times — for those five seconds behind a banner there is nothing to read. The island's own
-share is now about a tenth of a second.
+share is now about a third of a second, most of it the quarter-second between two looks at the files.
 
 ### 玻璃材质的开销 / What the glass costs
 
@@ -259,6 +262,36 @@ The same build also fixes where the island lands when the app starts while the d
 island was placed inside the menu bar (`top_inset=0`). The top margin now comes from the work
 area's own reservation — the menu bar on macOS — and any display-topology change (waking,
 plugging, rescaling) re-places the island; the topology log line carries a `work=` field now.
+
+第三轮在同一天晚上专查后台，把「没人用的时候到底谁在动」逐个列了出来：
+
+- **音乐状态是最大的一笔**：每次读「系统在播什么」都要新起一个 `/usr/bin/perl`，实测一次约
+  10 ms CPU，收起态每 6 秒一次、播放中每 1.5 秒一次，一天下来是几万次进程创建。
+  `bridge.pl` 现在有 `--serve` 模式（stdin 一行请求、stdout 一行回答、`--FI-END--` 收尾），
+  解释器与 dylib 只加载一次：常驻进程物理占用 4.0 MB、空闲 0.0% CPU，一次请求只剩管道往返。
+- **剪贴板轮询**（`src-tauri/src/mac/clipboard.rs`）：macOS 没有粘贴板变更通知，原来固定
+  300 ms 读一次 `NSPasteboard` 的 changeCount。现在空闲 1 秒一次，检测到一次复制后 3 秒内回到
+  250 ms，连续复制不会各等一秒。
+- **通知库轮询**：250 ms 看一次文件戳（见上），不再 120 ms。
+- **全屏检测**（`system/fullscreen.rs`）：1.5 秒走一遍窗口列表，是岛上最重的一支定时器，只对
+  「有人看着屏幕」有意义。
+
+屏幕锁定或显示器休眠时（`src-tauri/src/mac/power.rs`：`CGDisplayIsAsleep` 加会话字典里的
+`CGSSessionScreenIsLocked`，答案缓存 1 秒）后三支一起停手：剪贴板 2 秒醒一次但不读粘贴板，
+通知库 1 秒看一次戳，全屏检测整圈跳过；用户回来最迟一秒内恢复。实测同一台机器、同一个
+「锁屏 + 显示器休眠」场景，60 秒里主进程用掉 0.08 秒 CPU（0.13% 单核，改之前是 0.13 秒 /
+0.22%），WebKit 的 GPU、网络与两个 WebContent 进程都是 0.00 秒，常驻的媒体桥进程 0.00 秒。
+
+The third pass, the same evening, listed what actually wakes up while nobody is there. The bridge
+behind the music state — one `/usr/bin/perl` per read, about 10 ms of CPU, every 6 s collapsed and
+every 1.5 s while playing — now runs once in `--serve` mode and answers over a pipe (4.0 MB
+physical footprint, 0.0% CPU idle). The clipboard watch reads the pasteboard once a second instead
+of every 300 ms, and bursts at 250 ms for three seconds after a change; the notification database
+is looked at every 250 ms instead of 120 ms. While the screen is locked or the display is asleep
+(`mac/power.rs`: `CGDisplayIsAsleep` plus `CGSSessionScreenIsLocked`, cached for a second) the
+clipboard, the notification database and the full-screen check all stand down. Measured on the same
+machine, locked with the display asleep: 0.08 s of CPU per minute in the main process, 0.00 s in
+every WebKit process.
 
 ### 岛的落点 / Where the island sits
 

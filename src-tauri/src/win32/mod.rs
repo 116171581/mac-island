@@ -28,6 +28,7 @@ pub(crate) mod notification_access;
 pub(crate) mod toast_activation;
 pub(crate) mod ole;
 pub(crate) mod os_version;
+pub(crate) mod power;
 pub(crate) mod process;
 pub(crate) mod process_job;
 pub(crate) mod process_env;

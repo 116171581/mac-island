@@ -8,17 +8,39 @@ use std::{
     collections::HashSet,
     sync::{Mutex, OnceLock},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::{
-    message_window,
+    message_window, power,
     objc,
     types::{HWND, WM_CLIPBOARDUPDATE},
 };
 
-/// How often the pasteboard's change count is read.
-const POLL: Duration = Duration::from_millis(300);
+/// How often the pasteboard's change count is read while nothing has changed lately. macOS has no
+/// clipboard notification at all, so this poll is the only sign a copy happened, and a second is
+/// as long as a copy may take to reach the history.
+const POLL: Duration = Duration::from_millis(1000);
+/// How often it is read just after a change: a burst of copies — a list, several files — reaches
+/// the history without a second's wait each.
+const BURST: Duration = Duration::from_millis(250);
+/// How long the burst lasts after the last change seen.
+const BURST_FOR: Duration = Duration::from_secs(3);
+/// How often the loop wakes while the console is quiet. Nothing is copied with the screen locked
+/// or the display asleep, and the check that says so is cached (see [`power::console_quiet`]).
+const QUIET_POLL: Duration = Duration::from_secs(2);
+
+/// How long to wait before looking at the pasteboard again.
+fn interval(burst_until: Option<Instant>) -> Duration {
+    if power::console_quiet() {
+        return QUIET_POLL;
+    }
+    if burst_until.is_some_and(|until| until > Instant::now()) {
+        BURST
+    } else {
+        POLL
+    }
+}
 
 fn listeners() -> &'static Mutex<HashSet<u32>> {
     static LISTENERS: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
@@ -48,8 +70,12 @@ pub(crate) fn add_format_listener(window: HWND) -> Result<(), String> {
         let _ = thread::Builder::new().name("clipboard-watch".into()).spawn(|| {
             let _pool = objc::AutoreleasePool::new();
             let mut last = pasteboard_change_count();
+            let mut burst_until = None;
             loop {
-                thread::sleep(POLL);
+                thread::sleep(interval(burst_until));
+                if power::console_quiet() {
+                    continue;
+                }
                 let Some(count) = pasteboard_change_count() else {
                     continue;
                 };
@@ -57,6 +83,7 @@ pub(crate) fn add_format_listener(window: HWND) -> Result<(), String> {
                     continue;
                 }
                 last = Some(count);
+                burst_until = Some(Instant::now() + BURST_FOR);
                 let windows: Vec<HWND> = listeners()
                     .lock()
                     .map(|set| set.iter().map(|number| HWND::from_number(*number)).collect())
