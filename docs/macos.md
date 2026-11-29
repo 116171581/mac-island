@@ -144,6 +144,11 @@ snapshot fields match the Windows build, so the frontend has no platform branch.
 一次性写进数据库的，落库时间记的仍是原本的送达时刻——横幅出现后的这 5 秒里，读数据库拿不到任何
 内容，岛自己做的那一段现在是 0.1 秒上下。
 
+要绕开这 5 秒只有一条路：用辅助功能读屏幕上的横幅（`NotificationCenter` 的 AX 元素），横幅一出现
+就能拿到标题与正文，约 0.2 秒。代价是它依赖辅助功能权限，而且「勿扰」时横幅不出现就什么都读不到
+——那条路径必须保留读数据库作为兜底、并和数据库的结果去重，否则同一条消息会弹两次。目前没做，
+先留着这个选项（2026-11-29）。
+
 The listener looks at the size and modification time of the database and its write-ahead log every
 120 ms and queries only when either changed. QQ and WeChat reuse one notification per conversation,
 and the system may rewrite it as another row or in place, so a message is recognized by a fingerprint
