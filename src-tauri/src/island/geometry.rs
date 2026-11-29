@@ -402,6 +402,13 @@ pub(super) fn monitor_top_inset(monitor: &Monitor) -> i32 {
     if work_top <= position.y {
         return 0;
     }
+    // macOS: the reservation is the menu bar itself, and it is in the work area before any window
+    // list has been read. Waiting for the bar list instead leaves the island inside the menu bar
+    // whenever the app starts or comes back while the display is asleep (the list answers empty
+    // until the display is up, and nothing told the island to try again when it woke).
+    if platform::taskbar_edge::work_area_reserves_top() {
+        return (work_top - position.y).max(0);
+    }
     let bounds = (position.x, position.y, size.width as i32, size.height as i32);
     let mut snapshot = TOP_TASKBARS.lock().unwrap_or_else(PoisonError::into_inner);
     if !snapshot.refreshing && snapshot.checked_at.is_none_or(|time| time.elapsed() >= TASKBAR_REFRESH) {

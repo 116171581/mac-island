@@ -89,6 +89,13 @@ fn primary_top_taskbar() -> Option<TaskbarRect> {
     Some((data.rc.left, data.rc.top, data.rc.right, data.rc.bottom))
 }
 
+/// Whether the work area's own top reservation is the bar to keep clear of. On Windows a
+/// third-party app bar shrinks the work area exactly like the taskbar does, and the island is
+/// meant to stay above those, so only a taskbar found by class may reserve the top here.
+pub(crate) fn work_area_reserves_top() -> bool {
+    false
+}
+
 /// The primary taskbar's edge and auto-hide flag for the startup header; `unknown` when
 /// Explorer does not answer in time.
 pub(crate) fn diagnostic_state() -> (&'static str, bool) {

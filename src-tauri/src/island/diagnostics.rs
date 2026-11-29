@@ -4,6 +4,8 @@ use tauri::{Monitor, WebviewWindow};
 
 use crate::app_log::{event, Category};
 
+use super::{geometry::apply_stage_geometry, state::read_window_state};
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Screen {
     x: i32,
@@ -12,10 +14,14 @@ struct Screen {
     height: u32,
     dpi: u32,
     primary: bool,
+    /// The usable frame: the menu bar takes its height off the top, and an app that started
+    /// while the display was asleep only sees it once the display is back.
+    work: (i32, i32, u32, u32),
 }
 
 impl Screen {
     fn read(monitor: &Monitor, primary: bool) -> Self {
+        let work = monitor.work_area();
         Self {
             x: monitor.position().x,
             y: monitor.position().y,
@@ -23,11 +29,21 @@ impl Screen {
             height: monitor.size().height,
             dpi: (monitor.scale_factor() * 1_000.0).round() as u32,
             primary,
+            work: (
+                work.position.x,
+                work.position.y,
+                work.size.width,
+                work.size.height,
+            ),
         }
     }
 
     fn bounds(&self) -> String {
         format!("{},{}:{}x{}", self.x, self.y, self.width, self.height)
+    }
+
+    fn work_bounds(&self) -> String {
+        format!("{},{}:{}x{}", self.work.0, self.work.1, self.work.2, self.work.3)
     }
 }
 
@@ -131,8 +147,27 @@ pub(super) fn track_topology(window: WebviewWindow) {
                                 ("bounds", &screen.bounds()),
                                 ("scale", &format!("{:.3}", f64::from(screen.dpi) / 1_000.0)),
                                 ("primary", &screen.primary.to_string()),
+                                ("work", &screen.work_bounds()),
                             ],
                         );
+                    }
+                    // The menu bar is part of the work area, and this is the only signal that
+                    // arrives when the display wakes (an app launched while it was asleep, or a
+                    // MacBook whose lid opened, would otherwise keep the inset it saw then).
+                    // Re-place the island the same way a taskbar change does.
+                    let stage = window.clone();
+                    if window
+                        .run_on_main_thread(move || {
+                            let state = read_window_state();
+                            if !state.is_dragging {
+                                if let Err(error) = apply_stage_geometry(&stage, state, false) {
+                                    eprintln!("Failed to place the island after the displays changed: {error}");
+                                }
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
                     }
                 }
                 previous = Some(current);

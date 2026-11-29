@@ -50,6 +50,14 @@ pub(crate) fn diagnostic_state() -> (&'static str, bool) {
     ("menu_bar", false)
 }
 
+/// Whether the work area's own top reservation is the bar to keep clear of. The menu bar is the
+/// only thing macOS can put there, and its height is in the work area from the moment the display
+/// answers — the window list lags behind by a wake-up (or is empty when the app starts while the
+/// display sleeps), which used to leave the island sitting inside the menu bar.
+pub(crate) fn work_area_reserves_top() -> bool {
+    true
+}
+
 /// Raises the island above other floating windows without stealing the focus.
 pub(crate) fn raise_topmost(window: HWND) {
     // The cursor loop and the monitor-following loop call this from their own threads, and the
