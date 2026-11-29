@@ -91,13 +91,16 @@ cd src-tauri/target/release/bundle/dmg
   没有这项权限时只能拿到壁纸。第一次点「立即截图」时系统会弹窗，允许后在
   系统设置 → 隐私与安全性 → 屏幕录制里打开 fly-island 并重启应用即可；也可以在那里
   用「+」手动添加 `/Applications/fly-island.app`。
-- 辅助功能不需要：媒体控制走系统 MediaRemote，快捷键用 Carbon 的全局热键。
+- **辅助功能（媒体键需要）**：键盘上的播放 / 上一首 / 下一首发的是系统媒体键，
+  没有这一项时系统会直接丢掉这些按键（岛自己的快捷键走 Carbon，不需要它）。应用每次启动
+  最多询问一次，日志里是 `[media] media_keys reason=prompted|trusted`。
 - **Apple 事件**：读取 Apple Music 歌词时系统会询问，按提示允许。
 
 Screen Recording is required for screenshots and the glass material; macOS asks for it on
-the first capture (allow it, then restart the app). Accessibility is not needed: media
-control uses MediaRemote and hotkeys use Carbon. Apple Events are requested when Apple
-Music lyrics are read.
+the first capture (allow it, then restart the app). Accessibility is needed for the keyboard's
+media keys, which the system drops without it (the island's own hotkeys use Carbon and do not
+need it); the app asks once per launch. Apple Events are requested when Apple Music lyrics are
+read.
 
 ## 与 Windows 版的差异 / Differences from the Windows build
 
@@ -153,6 +156,31 @@ The delay is almost entirely macOS's own: measured on 2026-11-29, three notifica
 apart reached the database in one write 5.1 s after the last one, still carrying their original
 delivery times — for those five seconds behind a banner there is nothing to read. The island's own
 share is now about a tenth of a second.
+
+### 玻璃材质的开销 / What the glass costs
+
+玻璃材质要抓下岛后面的画面再模糊（`src-tauri/src/island/glass_capture.rs`）。macOS 上一次采集就是
+一次 `CGWindowListCreateImage`，窗口服务器和采集守护进程要为它合成并交出范围内的每一个像素，所以
+要的范围就是这次开销：先前按整个舞台窗口（1100×460）采集，而收起态的药丸只有 280×38，等于多花
+十来倍。现在页面交的是岛自己的框加上 80 物理像素——也就是模糊自己的半径——超过屏幕的部分由原生侧
+裁掉（岛贴在屏幕上沿时那圈留白本来就在屏幕外，抓回来只会是黑的）。
+
+抓取还按显示器的 **1x** 尺寸返回（`kCGWindowImageNominalResolution`）：玻璃读回的是四分之一物理
+像素，2x 的原始画面只会被立刻缩小，白付一次色彩管理的钱。岛后面什么都没变时，两次抓取的间隔从
+33 ms 逐级放大到 250 ms，画面一变立刻回到最快。
+
+实测（2026-11-29，1512×982 @2x，岛后面是一个持续重绘的窗口）：进程 CPU 从 32% 降到 1.9%；同一台
+机器上桌面静止时是 0.3–0.7%。日志里 `[island] glass_region region=…` 记页面要的范围，`[island]
+glass_frame reason=region size=… place=…` 记换范围之后抓到的第一帧。
+
+Each capture on macOS is one `CGWindowListCreateImage`, and the window server and the capture
+daemon composite and hand over every pixel of it, so the area asked for is the cost: covering the
+whole 1100×460 stage for a 280×38 capsule spent about twelve times its pixels. The page now sends
+the island's own box plus 80 physical pixels — the blur's own reach — and the native side trims
+what is off screen. The capture also comes back at the display's nominal scale, since the glass
+reads back a quarter of the physical pixels either way, and a picture that is not changing is
+looked at every 250 ms instead of every 33 ms. Measured on 2026-11-29 with a repainting window
+behind the island: 32% → 1.9% of one core, and 0.3–0.7% on a still desktop.
 
 ### 岛的落点 / Where the island sits
 

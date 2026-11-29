@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Channel, isTauri } from "@tauri-apps/api/core";
 import { setGlassCaptureRegion, startGlassCapture, stopGlassCapture } from "./api";
+import type { GlassCaptureRegion } from "./api";
+import { SHRINK_DELAY, captureRegionFor, regionCovers } from "./glassCaptureRegion";
 import { backdropLuma, glassFramePlacement, parseGlassFrame } from "./glassFrame";
 
 const PLACEMENT = ["--glass-frame-x", "--glass-frame-y", "--glass-frame-width", "--glass-frame-height", "--glass-backdrop-luma"];
@@ -21,13 +23,14 @@ function writeVariable(element: HTMLElement, name: string, value: string) {
  * canvas and its place written to the root as CSS variables, with no React render. Without a
  * frame (paused, unsupported, failed) `data-glass-backdrop` is absent and the glass is a tint.
  *
- * The capture covers the whole window, so the island lies inside it whatever its size: a region cut
- * to the open page's height left a bright untinted band under a taller page or a grown message, and
- * its bottom edge jumped as the height changed. `--glass-backdrop-luma` (0–1) tells IslandGlass.css
- * how bright the backdrop is, so the tint can deepen until the text reads over it. These are
- * written on the backdrop box itself, the only place that reads them, and only when they change:
- * written on the root at up to 30 frames a second, each change restyled the whole window, which
- * showed as stutter while a video played behind the island (2026-11-18, owner).
+ * The capture covers the island's own box plus the margin its blur reads, and follows that box as
+ * the island grows (a region cut to the open page's height left a bright untinted band under a
+ * taller page or a grown message, and its bottom edge jumped as the height changed, 2026-11-19).
+ * `--glass-backdrop-luma` (0–1) tells IslandGlass.css how bright the backdrop is, so the tint can
+ * deepen until the text reads over it. These are written on the backdrop box itself, the only place
+ * that reads them, and only when they change: written on the root at up to 30 frames a second, each
+ * change restyled the whole window, which showed as stutter while a video played behind the island
+ * (2026-11-18, owner).
  * `paused` (tucked) stops the capture without giving up the channel.
  */
 export function useGlassCapture(enabled: boolean, paused: boolean, blur: number) {
@@ -78,33 +81,61 @@ export function useGlassCapture(enabled: boolean, paused: boolean, blur: number)
     };
   }, [enabled]);
 
-  // Sent again whenever the window changes size: the window grows for a taller page and when it
-  // opens from tucked, and a region kept from the smaller window left the rest of the pane with
-  // no backdrop, only its rim (2026-11-19, owner).
+  // Sent again whenever the island changes size or place: it covers the island's own box, so a
+  // region kept from a smaller island left the part it grew into with no backdrop, only its rim
+  // (2026-11-19, owner). A region that is still big enough stays until the island holds still.
   useEffect(() => {
     if (!enabled || !isTauri()) return;
-    let sent = "";
-    const send = () => {
-      const ratio = window.devicePixelRatio || 1;
-      const region = paused ? null : {
-        left: 0,
-        top: 0,
-        width: Math.round(window.innerWidth * ratio),
-        height: Math.round(window.innerHeight * ratio),
-      };
-      const key = JSON.stringify(region);
-      if (key === sent) return;
-      sent = key;
+    let sent: string | null = null;
+    let sentRegion: GlassCaptureRegion | null = null;
+    let shrink = 0;
+    const key = (region: GlassCaptureRegion | null) => JSON.stringify(region);
+    const push = (region: GlassCaptureRegion | null) => {
+      if (key(region) === sent) return;
+      sent = key(region);
+      sentRegion = region;
       void setGlassCaptureRegion(region, blur).catch(() => {});
     };
+    const island = document.querySelector<HTMLElement>(".island");
+    const measure = () => (island ? captureRegionFor(island.getBoundingClientRect(), window.devicePixelRatio || 1) : null);
+    const send = () => {
+      window.clearTimeout(shrink);
+      if (paused) {
+        // Tucked, the window moves off its place, so the last picture no longer lines up with what
+        // is behind it: the pane shows its tint until the first new frame (glass_capture.rs
+        // resends one). The region itself goes with it.
+        hideBackdrop(document.documentElement);
+        push(null);
+        return;
+      }
+      const region = measure();
+      if (!region) {
+        push(null);
+        return;
+      }
+      if (sentRegion && regionCovers(sentRegion, region)) {
+        // The capture already shows everything the island can: only a smaller one is a change, and
+        // that waits for the island to settle, so opening never waits on two round trips.
+        if (key(region) !== sent) shrink = window.setTimeout(send, SHRINK_DELAY);
+        return;
+      }
+      push(region);
+    };
     send();
-    // Tucked, the window moves off its place, so the last picture no longer lines up with what is
-    // behind it: the pane shows its tint until the first new frame (glass_capture.rs resends one).
-    if (paused) {
-      hideBackdrop(document.documentElement);
-      return;
-    }
+    if (paused) return;
     window.addEventListener("resize", send);
-    return () => window.removeEventListener("resize", send);
+    // The island changes size inside a window that keeps its own size (a taller page, a grown
+    // message), and its place follows the stage: neither shows up as a window resize.
+    const observer = new ResizeObserver(send);
+    if (island) observer.observe(island);
+    // The island's shape and place can also change without a resize (a floating capsule, another
+    // monitor's scale), and once a second is quick enough for those.
+    const watch = window.setInterval(send, 1000);
+    return () => {
+      window.clearTimeout(shrink);
+      window.clearInterval(watch);
+      observer.disconnect();
+      window.removeEventListener("resize", send);
+    };
   }, [enabled, paused, blur]);
 }

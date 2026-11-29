@@ -4,6 +4,8 @@
 //! when something changed there, blurs it and sends it to the page as raw RGBA over a channel,
 //! at most 30 times a second. The island window is left out of the duplication, so it never
 //! blurs itself, while screenshots and recordings through other paths still show it.
+//! While nothing behind the island changes the wait between captures grows to a quarter of a
+//! second: an island sitting still then costs almost nothing (2026-11-29, owner).
 //!
 //! It runs only while the page asks (a glass material, the island not tucked) and the window is
 //! visible; it pauses while a full-screen app covers the island's monitor, and an error (the lock
@@ -101,8 +103,17 @@ pub fn set_glass_capture_region(region: Option<GlassCaptureRegion>, blur: u8) {
     control.region = region.filter(|region| region.width > 0 && region.height > 0);
     control.resend |= control.region.is_none();
     control.blur = blur.min(100);
+    let asked = control.region;
     drop(control);
     WAKE.notify_all();
+    // What the page asks for, in the diagnostics log: a backdrop that stays blank is nearly always
+    // a region of the wrong size or place, and the frame line below says whether one followed.
+    let region = match asked {
+        Some(region) => format!("{},{} {}x{}", region.left, region.top, region.width, region.height),
+        None => "paused".to_string(),
+    };
+    let blur = blur.min(100).to_string();
+    crate::app_log::event(crate::app_log::Category::Island, "glass_region", &[("region", &region), ("blur", &blur)]);
 }
 
 #[tauri::command]
@@ -215,13 +226,21 @@ fn run() {
         if !pending || last_send.elapsed() < FRAME_INTERVAL {
             continue;
         }
+        let first_of_region = sent != Some((region, job.blur));
         match current.read_region(region) {
             Ok(Some(readback)) => {
+                let placement = first_of_region.then(|| {
+                    let Readback { rect, width, height, .. } = &readback;
+                    (format!("{width}x{height}"), format!("{},{} {}x{}", rect.0 - window.left, rect.1 - window.top, rect.2 - rect.0, rect.3 - rect.1))
+                });
                 let message = encode(readback, job.blur, (window.left, window.top));
                 if job.channel.send(InvokeResponseBody::Raw(message)).is_err() {
                     // The page went away (reloaded): wait for it to start again.
                     control().channel = None;
                     continue;
+                }
+                if let Some((size, place)) = placement {
+                    crate::app_log::event(crate::app_log::Category::Island, "glass_frame", &[("reason", "region"), ("size", &size), ("place", &place)]);
                 }
                 showing = true;
                 sent = Some((region, job.blur));

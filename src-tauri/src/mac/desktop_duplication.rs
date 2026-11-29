@@ -21,6 +21,23 @@ pub(crate) fn intersects(a: ScreenRect, b: ScreenRect) -> bool {
     a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
 }
 
+/// The part of `region` that lies inside `monitor`.
+///
+/// The glass asks for the island's box plus the margin its blur reads; on a display the island is
+/// attached to, that margin reaches past the edge of the screen, where the window server hands back
+/// black instead of pixels. The page lays the picture out by the rectangle that comes back, so the
+/// smaller one follows on its own. A region outside the monitor altogether is left alone: it is
+/// then the honest answer to "what is here", and the caller clamps nothing anyway.
+pub(crate) fn clamped_to_monitor(region: ScreenRect, monitor: ScreenRect) -> ScreenRect {
+    let clamped = (
+        region.0.max(monitor.0),
+        region.1.max(monitor.1),
+        region.2.min(monitor.2),
+        region.3.min(monitor.3),
+    );
+    if clamped.2 <= clamped.0 || clamped.3 <= clamped.1 { region } else { clamped }
+}
+
 /// What one wait for a frame found.
 pub(crate) enum Frame {
     /// Nothing new within the timeout.
@@ -53,10 +70,22 @@ pub(crate) struct Duplication {
     pub(crate) excluded: u32,
     last: Option<(ScreenRect, ScreenPixels)>,
     last_hash: u64,
+    /// How long to wait before the next capture: [`FRAME_STEP`] while the picture keeps
+    /// changing, doubling up to [`FRAME_STEP_MAX`] while it does not.
+    step: Duration,
+    /// When that capture is due. The caller asks again every few dozen milliseconds, so the
+    /// wait lives here rather than in the caller's loop.
+    next: std::time::Instant,
 }
 
-/// How long one wait for a new frame sleeps between captures.
-const FRAME_STEP: Duration = Duration::from_millis(16);
+/// How long one wait for a new frame sleeps between captures while the picture behind the
+/// island keeps changing. The page draws at most 30 frames a second, so looking more often
+/// than this only spends power.
+const FRAME_STEP: Duration = Duration::from_millis(33);
+/// The gap a quiet picture grows to. A capture at the display's own scale over the island's
+/// window is millions of pixels, so 30 of them a second cost a whole core of a laptop for a
+/// backdrop that is not moving (measured 2026-11-29 at 32% CPU).
+const FRAME_STEP_MAX: Duration = Duration::from_millis(250);
 /// The glass reads back a quarter of the physical pixels, like the Windows mip chain.
 const READ_DIVISOR: i32 = 4;
 
@@ -77,6 +106,12 @@ fn digest(pixels: &ScreenPixels) -> u64 {
     hash ^ (pixels.bgra.len() as u64)
 }
 
+/// The gap after one capture: the fastest rate while the picture behind the island is
+/// changing, doubling up to [`FRAME_STEP_MAX`] while it stays still.
+fn gap_after(step: Duration, changed: bool) -> Duration {
+    if changed { FRAME_STEP } else { (step * 2).min(FRAME_STEP_MAX) }
+}
+
 impl Duplication {
     /// Starts watching the monitor that holds `point` (physical pixels).
     pub(crate) fn open(point: (i32, i32)) -> Result<Self, String> {
@@ -90,6 +125,8 @@ impl Duplication {
             excluded: 0,
             last: None,
             last_hash: 0,
+            step: FRAME_STEP,
+            next: std::time::Instant::now(),
         })
     }
 
@@ -102,35 +139,52 @@ impl Duplication {
         let points = coords::host_to_point_rect(region);
         if quarter {
             let (width, height) = scaled_size(region);
-            ffi::capture_rect_scaled(points, width, height, self.excluded)
+            // The glass shows a quarter of the pixels anyway, so the capture comes at the
+            // display's nominal scale instead of its own: the window server converts a
+            // quarter of the pixels, and this is the picture that would be scaled down next.
+            ffi::capture_rect_scaled(points, width, height, self.excluded, true)
         } else {
             let width = usize::try_from((region.2 - region.0).max(1)).unwrap_or(1);
             let height = usize::try_from((region.3 - region.1).max(1)).unwrap_or(1);
-            ffi::capture_rect_scaled(points, width, height, self.excluded)
+            ffi::capture_rect_scaled(points, width, height, self.excluded, false)
         }
     }
 
     /// Waits for anything behind the island to change.
     pub(crate) fn next_frame(&mut self, timeout_ms: u32, region: ScreenRect) -> Result<Frame, String> {
+        let region = clamped_to_monitor(region, self.monitor);
         let deadline = std::time::Instant::now() + Duration::from_millis(u64::from(timeout_ms));
         loop {
-            if let Some(pixels) = self.capture(region, true) {
-                let hash = digest(&pixels);
-                if hash != self.last_hash {
-                    self.last_hash = hash;
-                    self.last = Some((region, pixels));
+            let now = std::time::Instant::now();
+            if now >= self.next {
+                let mut changed = false;
+                if let Some(pixels) = self.capture(region, true) {
+                    let hash = digest(&pixels);
+                    if hash != self.last_hash {
+                        self.last_hash = hash;
+                        self.last = Some((region, pixels));
+                        changed = true;
+                    }
+                }
+                self.step = gap_after(self.step, changed);
+                self.next = std::time::Instant::now() + self.step;
+                if changed {
                     return Ok(Frame::New { touches: true });
                 }
             }
-            if std::time::Instant::now() >= deadline {
+            let now = std::time::Instant::now();
+            if now >= deadline {
                 return Ok(Frame::Timeout);
             }
-            thread::sleep(FRAME_STEP);
+            // Sleep until the next capture or the caller's deadline, whichever comes first:
+            // the caller watches the island's own state between waits.
+            thread::sleep(self.next.saturating_duration_since(now).min(deadline - now));
         }
     }
 
     /// Reads the region behind the island at a quarter size.
     pub(crate) fn read_region(&mut self, region: ScreenRect) -> Result<Option<Readback>, String> {
+        let region = clamped_to_monitor(region, self.monitor);
         if let Some((captured, pixels)) = self.last.as_ref() {
             if *captured == region {
                 return Ok(Some(Readback {
@@ -206,4 +260,44 @@ pub(crate) fn exclude_from_capture(window: HWND, exclude: bool) -> bool {
     // SAFETY: `pointer` is this process's live NSWindow and the call takes a plain value.
     let _: () = unsafe { objc2::msg_send![pointer, setSharingType: sharing] };
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_region_reaching_past_the_screen_is_kept_to_the_screen() {
+        let monitor = (0, 0, 1512, 982);
+        // The blur's margin above an island attached to the top edge reaches past the display.
+        assert_eq!(clamped_to_monitor((-80, -80, 640, 156), monitor), (0, 0, 640, 156));
+        // One inside the monitor is left alone, so a still island keeps the same rectangle.
+        assert_eq!(clamped_to_monitor((100, 100, 500, 300), monitor), (100, 100, 500, 300));
+        // A rectangle on another monitor is not trimmed away to nothing.
+        assert_eq!(clamped_to_monitor((2000, 0, 2400, 300), monitor), (2000, 0, 2400, 300));
+    }
+
+    #[test]
+    fn a_still_picture_is_looked_at_less_and_less_often() {
+        let mut step = FRAME_STEP;
+        let mut gaps = Vec::new();
+        for _ in 0..5 {
+            step = gap_after(step, false);
+            gaps.push(step);
+        }
+        assert_eq!(gaps, [66, 132, 250, 250, 250].map(Duration::from_millis));
+        assert_eq!(gap_after(step, true), FRAME_STEP, "a change is caught at the fastest rate again");
+    }
+
+    #[test]
+    fn the_digest_notices_a_changed_pixel() {
+        let picture = |byte: usize, value: u8| {
+            let mut bgra = vec![0u8; 64];
+            bgra[byte] = value;
+            ScreenPixels { width: 4, height: 4, bgra }
+        };
+        assert_eq!(digest(&picture(0, 0)), digest(&picture(0, 0)));
+        assert_ne!(digest(&picture(0, 0)), digest(&picture(0, 1)));
+        assert_ne!(digest(&picture(16, 0)), digest(&picture(16, 1)));
+    }
 }

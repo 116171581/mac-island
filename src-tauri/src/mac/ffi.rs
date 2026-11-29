@@ -108,6 +108,10 @@ pub(crate) const IMAGE_DEFAULT: u32 = 0;
 pub(crate) const IMAGE_BOUNDS_IGNORE_FRAMING: u32 = 1 << 0;
 /// `kCGWindowImageBestResolution`.
 pub(crate) const IMAGE_BEST_RESOLUTION: u32 = 1 << 3;
+/// `kCGWindowImageNominalResolution`: one pixel per point, never the display's own scale.
+/// A capture at the display's scale costs four times the pixels for a picture the glass
+/// throws away immediately (it reads back a quarter of the physical pixels).
+pub(crate) const IMAGE_NOMINAL_RESOLUTION: u32 = 1 << 4;
 
 /// `kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst`: BGRA rows.
 pub(crate) const BITMAP_BGRA: u32 = 2 | (2 << 12);
@@ -595,7 +599,7 @@ pub(crate) struct ScreenPixels {
 pub(crate) fn capture_rect(rect: CGRect, below_window: CGWindowID) -> Option<ScreenPixels> {
     let width = rect.size.width.round().max(1.0) as usize;
     let height = rect.size.height.round().max(1.0) as usize;
-    capture_rect_scaled(rect, width, height, below_window)
+    capture_rect_scaled(rect, width, height, below_window, false)
 }
 
 /// Captures the same rectangle, drawn into an image of the given pixel size.
@@ -604,15 +608,19 @@ pub(crate) fn capture_rect_scaled(
     width: usize,
     height: usize,
     below_window: CGWindowID,
+    nominal: bool,
 ) -> Option<ScreenPixels> {
     if width == 0 || height == 0 || width > 16384 || height > 16384 {
         return None;
     }
-    let (option, window) = if below_window == 0 {
+    let (mut option, window) = if below_window == 0 {
         (IMAGE_DEFAULT, NULL_WINDOW_ID)
     } else {
         (IMAGE_DEFAULT, below_window)
     };
+    if nominal {
+        option |= IMAGE_NOMINAL_RESOLUTION;
+    }
     let list_option = if below_window == 0 { LIST_ON_SCREEN_ONLY } else { LIST_ON_SCREEN_BELOW_WINDOW };
     // SAFETY: the requested rect is a plain value; the returned image is owned here.
     let image = CGImageGuard(unsafe { CGWindowListCreateImage(rect, list_option, window, option) });
