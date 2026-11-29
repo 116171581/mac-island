@@ -87,20 +87,22 @@ cd src-tauri/target/release/bundle/dmg
 
 ## 权限 / Permissions
 
-- **屏幕录制（必须，仅截图与玻璃材质需要）**：抓屏走 `CGWindowListCreateImage`，
+- **屏幕录制（仅截图需要）**：抓屏走 `CGWindowListCreateImage`，
   没有这项权限时只能拿到壁纸。第一次点「立即截图」时系统会弹窗，允许后在
   系统设置 → 隐私与安全性 → 屏幕录制里打开 fly-island 并重启应用即可；也可以在那里
-  用「+」手动添加 `/Applications/fly-island.app`。
+  用「+」手动添加 `/Applications/fly-island.app`。玻璃材质不需要它：那里的模糊由窗口服务器
+  自己画在窗口后面（见「玻璃材质的开销」）。
 - **辅助功能（媒体键需要）**：键盘上的播放 / 上一首 / 下一首发的是系统媒体键，
   没有这一项时系统会直接丢掉这些按键（岛自己的快捷键走 Carbon，不需要它）。应用每次启动
   最多询问一次，日志里是 `[media] media_keys reason=prompted|trusted`。
 - **Apple 事件**：读取 Apple Music 歌词时系统会询问，按提示允许。
 
-Screen Recording is required for screenshots and the glass material; macOS asks for it on
-the first capture (allow it, then restart the app). Accessibility is needed for the keyboard's
-media keys, which the system drops without it (the island's own hotkeys use Carbon and do not
-need it); the app asks once per launch. Apple Events are requested when Apple Music lyrics are
-read.
+Screen Recording is needed for the screenshot tool only; macOS asks for it on
+the first capture (allow it, then restart the app). The glass material does not need it: the
+window server blurs behind the window itself (see "What the glass costs"). Accessibility is
+needed for the keyboard's media keys, which the system drops without it (the island's own
+hotkeys use Carbon and do not need it); the app asks once per launch. Apple Events are requested
+when Apple Music lyrics are read.
 
 ## 与 Windows 版的差异 / Differences from the Windows build
 
@@ -164,28 +166,59 @@ share is now about a tenth of a second.
 
 ### 玻璃材质的开销 / What the glass costs
 
-玻璃材质要抓下岛后面的画面再模糊（`src-tauri/src/island/glass_capture.rs`）。macOS 上一次采集就是
-一次 `CGWindowListCreateImage`，窗口服务器和采集守护进程要为它合成并交出范围内的每一个像素，所以
-要的范围就是这次开销：先前按整个舞台窗口（1100×460）采集，而收起态的药丸只有 280×38，等于多花
-十来倍。现在页面交的是岛自己的框加上 80 物理像素——也就是模糊自己的半径——超过屏幕的部分由原生侧
-裁掉（岛贴在屏幕上沿时那圈留白本来就在屏幕外，抓回来只会是黑的）。
+macOS 的玻璃不抓屏：`NSVisualEffectView` 放在页面下面，窗口服务器把岛后面的桌面**直接**模糊
+（`src-tauri/src/mac/vibrancy.rs`）。没有采集、没有屏幕录制权限，菜单栏不会出现「正在读取屏幕」
+的紫点，也没有逐帧的解码与色彩管理开销。页面只报告岛自己的框——位置、两个圆角、模糊强度、
+浅色还是深色材质（`set_glass_backdrop_region`），`start_glass_capture` 回答回退是怎么拿到的：
+`native`（macOS 的原生模糊）、`capture`（Windows 的抓屏通道，`glass_capture/backdrop.rs`，
+帧经 channel 送回页面）、`unsupported`（两者都没有，玻璃只剩底色）。强度映射到原生模糊的
+浓度：`opacity = 0.35 + 0.65 × strength / 100`；岛的 tint、wash、grain 仍画在模糊上面，观感与
+Windows 一致。日志里 `[island] glass_backdrop state=shown size=192x24 radius=9` 记一次应用
+（尺寸与圆角来自页面），`state=hidden` 记贴边收起时的隐藏。
 
-抓取还按显示器的 **1x** 尺寸返回（`kCGWindowImageNominalResolution`）：玻璃读回的是四分之一物理
-像素，2x 的原始画面只会被立刻缩小，白付一次色彩管理的钱。岛后面什么都没变时，两次抓取的间隔从
-33 ms 逐级放大到 250 ms，画面一变立刻回到最快。
+Windows 侧仍是抓屏：一次采集是 Desktop Duplication 交出范围内每个像素，所以范围就是开销，
+页面只交岛自己的框加上模糊半径，贴边收起或窗口不可见时整条通道停下，岛后面没有变化、也没有
+输入时（`seconds_since_input`，2 秒）采集先停，一有输入或岛被打开就恢复。日志里 `[island]
+glass_region region=…` 记页面要的范围，`glass_frame reason=region size=… place=…` 记换范围之后
+抓到的第一帧，`glass_idle` / `glass_resume` 记停机与恢复。
 
-实测（2026-11-29，1512×982 @2x，岛后面是一个持续重绘的窗口）：进程 CPU 从 32% 降到 1.9%；同一台
-机器上桌面静止时是 0.3–0.7%。日志里 `[island] glass_region region=…` 记页面要的范围，`[island]
-glass_frame reason=region size=… place=…` 记换范围之后抓到的第一帧。
+抓屏之外，静止开销也顺带查了一遍（2026-11-29，1512×982 @2x，岛收起、音乐在播放）：音乐波形
+按钮每 100 ms 改一次自定义属性，过渡永远来不及结束，WebKit 于是每帧重启动画、在主线程重绘整座
+岛；收起后的展开面板只是 `opacity: 0`，里面的动画也照跑。前者的修法是过渡只留给真有输出音量的
+平台（Windows；macOS 读不到系统音量，波形本来只是呼吸），后者是收起时把面板动画
+`animation-play-state: paused`。改完同一场景：主进程 ~1.5%、渲染进程 ~1.0%、GPU ~0%（改之前是
+5% / 8% / 2%）。旧的抓屏通道则是在主进程里烧 32%（岛后面是持续重绘的窗口时），而且指示灯亮着；
+改系统原生模糊之后，同样的悬停 12 秒里菜单栏紫点检出 0 像素（对照：手动截一次图能检出 112 像素）。
 
-Each capture on macOS is one `CGWindowListCreateImage`, and the window server and the capture
-daemon composite and hand over every pixel of it, so the area asked for is the cost: covering the
-whole 1100×460 stage for a 280×38 capsule spent about twelve times its pixels. The page now sends
-the island's own box plus 80 physical pixels — the blur's own reach — and the native side trims
-what is off screen. The capture also comes back at the display's nominal scale, since the glass
-reads back a quarter of the physical pixels either way, and a picture that is not changing is
-looked at every 250 ms instead of every 33 ms. Measured on 2026-11-29 with a repainting window
-behind the island: 32% → 1.9% of one core, and 0.3–0.7% on a still desktop.
+On macOS the glass no longer captures anything: an `NSVisualEffectView` under the page has the
+window server blur the desktop behind the window itself (`src-tauri/src/mac/vibrancy.rs`), so there
+is no capture, no Screen Recording permission, no menu-bar indicator, and no per-frame decode or
+colour management. The page only reports the island's own box — position, both corner radii, blur
+strength and whether the island is light or dark (`set_glass_backdrop_region`), and
+`start_glass_capture` answers how the backdrop is obtained: `native` (macOS), `capture` (the
+Windows capture channel, `glass_capture/backdrop.rs`, frames over a channel), `unsupported`. The
+strength maps onto the native blur: `opacity = 0.35 + 0.65 × strength / 100`, and the island's
+tint, wash and grain still draw over it, so the material looks the same as on Windows.
+`[island] glass_backdrop state=shown size=192x24 radius=9` in the log records one application;
+`state=hidden` records the tucked island.
+
+Windows still captures: one readback hands over every pixel of the region, so the area asked for is
+the cost — the page sends the island's own box plus the blur's reach, and the whole channel stops
+when the island is tucked away or its window is hidden, as it does once nothing behind the island
+has changed and the user has been still for two seconds (`seconds_since_input`), resuming on the
+next input or opened island. Measured on 2026-11-29 on the same still desktop: the old capture path
+burnt 32% of a core in the main process with a repainting window behind the island and kept the
+indicator lit; after the native change a 12-second hover leaves zero indicator pixels in the menu
+bar (a manual screenshot, for comparison, shows 112).
+
+The idle bill was looked at as well (2026-11-29, 1512×982 @2x, island collapsed, music playing):
+the music wave button changed a custom property every 100 ms, so its transition never finished and
+WebKit restarted the animation and repainted the whole island on the main thread on every frame,
+while the collapsed panel — hidden with `opacity: 0` — kept its own animations running. The
+transition now exists only where there is a real output level (Windows; macOS cannot read one, so
+the wave there only breathes), and a collapsed island pauses the panel's animations
+(`animation-play-state: paused`). The same scene afterwards: ~1.5% of a core in the main process,
+~1.0% in the renderer, ~0% on the GPU, against 5% / 8% / 2% before.
 
 ### 岛的落点 / Where the island sits
 
