@@ -130,6 +130,30 @@ app nor its files are touched, so there is no account risk; the app needs Full D
 Settings → Privacy & Security) and a restart before messages can be read. Commands, events and
 snapshot fields match the Windows build, so the frontend has no platform branch.
 
+监听线程每 120 ms 只看一遍数据库和它的 `-wal` 的大小与修改时间，文件变了才真的查询。QQ 和微信
+对同一个会话复用同一条通知，系统重写它时可能换一个记录编号、也可能就地改写，所以「有没有新消
+息」看的是每条记录的内容指纹（送达时间 + 数据长度），不是记录编号。读库失败分两类：系统拒绝
+（没有完全磁盘访问）退避 10 秒并提示授权，数据库正被写入之类的临时失败 0.4 秒后重试（先前一律
+退避 10 秒，提醒会因此晚几秒甚至丢掉）。日志里 `[messages] read state=…` 记读取结果与系统给出
+的原因，`[messages] delivered source=qq lag_ms=…` 记从系统送达算起的延迟。
+
+提醒的延迟几乎全在 macOS 那一侧：实测（2026-11-29）三条相隔 2 秒的通知是在最后一条之后 5.1 秒
+一次性写进数据库的，落库时间记的仍是原本的送达时刻——横幅出现后的这 5 秒里，读数据库拿不到任何
+内容，岛自己做的那一段现在是 0.1 秒上下。
+
+The listener looks at the size and modification time of the database and its write-ahead log every
+120 ms and queries only when either changed. QQ and WeChat reuse one notification per conversation,
+and the system may rewrite it as another row or in place, so a message is recognized by a fingerprint
+of the record's contents — delivery time and payload length — rather than its record id. A refused
+database backs off ten seconds and asks for Full Disk Access, while a failure such as a database
+mid-write retries after 0.4 s. `[messages] read state=…` and `[messages] delivered source=qq
+lag_ms=…` in the app log tell what a read did and how late it was.
+
+The delay is almost entirely macOS's own: measured on 2026-11-29, three notifications two seconds
+apart reached the database in one write 5.1 s after the last one, still carrying their original
+delivery times — for those five seconds behind a banner there is nothing to read. The island's own
+share is now about a tenth of a second.
+
 ### 岛的落点 / Where the island sits
 
 macOS 的岛固定在菜单栏下方 8px，收起态是一颗完整的药丸（`islandShape` 在 macOS 上按胶囊

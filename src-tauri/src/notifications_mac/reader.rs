@@ -6,18 +6,21 @@
 //! every failure here is reported to the frontend as a permission problem rather than a bug.
 
 use std::{
+    fs::Metadata,
     io::Cursor,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 
 /// Seconds between the Core Data epoch (2001-01-01) and the Unix epoch.
 const CORE_DATA_EPOCH: f64 = 978_307_200.0;
 
-/// The database, relative to the user's home.
-const DATABASE_PATH: &str = "Library/Group Containers/group.com.apple.usernoted/db2/db";
+/// The database and its write-ahead log, relative to the user's home.
+const DATABASE_DIR: &str = "Library/Group Containers/group.com.apple.usernoted/db2";
+const DATABASE_FILE: &str = "db";
+const WAL_FILE: &str = "db-wal";
 
 /// The chat applications the island reports. macOS stores bundle identifiers in lower case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +38,14 @@ impl Source {
             Self::WeChat => "com.tencent.xinwechat",
         }
     }
+
+    /// How the app log names it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Qq => "qq",
+            Self::WeChat => "wechat",
+        }
+    }
 }
 
 /// One delivered notification of a chat application.
@@ -48,6 +59,7 @@ pub(super) struct Record {
 }
 
 /// One delivered notification as the database holds it, before it is recognized.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Row {
     pub(super) id: i64,
@@ -56,31 +68,94 @@ pub(super) struct Row {
     pub(super) delivered: Option<f64>,
 }
 
-/// Everything the chat applications delivered after `after`, oldest first, plus the highest record
-/// id that was looked at: the caller advances its cursor even past records it does not recognize,
-/// so a payload it cannot read is never re-read every second.
-pub(super) fn after(after: i64) -> Result<(Vec<Record>, i64), Failure> {
-    let (rows, scanned) = rows_after(after, &[Source::Qq.identifier(), Source::WeChat.identifier()])?;
-    let records = rows
-        .into_iter()
-        .filter_map(|row| {
-            let source = source_of(&row.identifier)?;
-            let data = row.data?;
-            let (title, body) = message_text(&data)?;
-            (!title.is_empty() || !body.is_empty()).then(|| Record {
-                id: row.id,
-                source,
-                title,
-                body,
-                received_at: received_at(row.delivered),
+/// What has to change for a notification to be worth reading again: when it was delivered and how
+/// big its payload is. QQ and WeChat each keep one notification per conversation, and the next
+/// message rewrites that one — whether as another row or in place — so the record id on its own
+/// cannot say whether what a row holds has already been shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Fingerprint {
+    delivered: Option<f64>,
+    len: Option<i64>,
+}
+
+/// One notification the database still holds, as the cheap read sees it: enough to tell whether it
+/// changed, without its payload.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Entry {
+    pub(super) id: i64,
+    pub(super) fingerprint: Fingerprint,
+}
+
+/// Every QQ and WeChat notification the database still holds, oldest first, with what each one
+/// carries. Notification Center drops a record once the notification is cleared, so this stays a
+/// short list, and reading it never touches a payload.
+pub(super) fn current() -> Result<Vec<Entry>, Failure> {
+    let connection = open()?;
+    let filter = Source::ALL
+        .map(|source| format!("lower(app.identifier) = '{}'", source.identifier()))
+        .join(" or ");
+    let query = format!(
+        "select record.rec_id, record.delivered_date, length(record.data)
+         from record join app on app.app_id = record.app_id
+         where record.delivered_date is not null and record.delivered_date > 0
+           and ({filter})
+         order by record.rec_id"
+    );
+    let mut statement = connection.prepare(&query).map_err(Failure::read)?;
+    let entries = statement
+        .query_map([], |row| {
+            Ok(Entry {
+                id: row.get(0)?,
+                fingerprint: Fingerprint { delivered: row.get(1)?, len: row.get(2)? },
             })
         })
-        .collect();
-    Ok((records, scanned))
+        .map_err(Failure::read)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Failure::read)?;
+    Ok(entries)
+}
+
+/// The payload of one notification, read only once its fingerprint says it changed.
+pub(super) fn delivery(id: i64) -> Result<Option<Record>, Failure> {
+    let connection = open()?;
+    let row = connection
+        .query_row(
+            "select app.identifier, record.data, record.delivered_date
+             from record join app on app.app_id = record.app_id
+             where record.rec_id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, Option<f64>>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(Failure::read)?;
+    let Some((identifier, data, delivered)) = row else {
+        // Cleared between the listing and this read: there is nothing left to show.
+        return Ok(None);
+    };
+    let Some(source) = source_of(&identifier) else {
+        return Ok(None);
+    };
+    let Some((title, body)) = data.as_deref().and_then(message_text) else {
+        return Ok(None);
+    };
+    Ok((!title.is_empty() || !body.is_empty()).then(|| Record {
+        id,
+        source,
+        title,
+        body,
+        received_at: received_at(delivered),
+    }))
 }
 
 /// The rows any set of bundle identifiers delivered. The manual database test reads an app that is
 /// certain to have delivered notifications, since QQ and WeChat may have none at hand.
+#[cfg(test)]
 pub(super) fn rows_after(after: i64, identifiers: &[&str]) -> Result<(Vec<Row>, i64), Failure> {
     let connection = open()?;
     let filter = vec!["lower(app.identifier) = ?"; identifiers.len()].join(" or ");
@@ -94,7 +169,7 @@ pub(super) fn rows_after(after: i64, identifiers: &[&str]) -> Result<(Vec<Row>, 
     );
     let mut statement = connection
         .prepare(&query)
-        .map_err(Failure::blocked)?;
+        .map_err(Failure::read)?;
     let mut parameters = vec![rusqlite::types::Value::Integer(after)];
     parameters.extend(
         identifiers
@@ -110,9 +185,9 @@ pub(super) fn rows_after(after: i64, identifiers: &[&str]) -> Result<(Vec<Row>, 
                 row.get::<_, Option<f64>>(3)?,
             ))
         })
-        .map_err(Failure::blocked)?
+        .map_err(Failure::read)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(Failure::blocked)?;
+        .map_err(Failure::read)?;
 
     let mut collected = Vec::new();
     let mut scanned = after;
@@ -129,14 +204,16 @@ pub(super) fn latest_id() -> Result<i64, Failure> {
     let connection = open()?;
     connection
         .query_row("select coalesce(max(rec_id), 0) from record", [], |row| row.get(0))
-        .map_err(Failure::blocked)
+        .map_err(Failure::read)
 }
 
-/// Why a read failed: the system refused the file (Full Disk Access is missing) or something else.
+/// Why a read failed: the system refused the file (Full Disk Access is missing) or the read hit
+/// something the next attempt can pass, such as a database that was mid-write.
 #[derive(Debug)]
 pub(super) enum Failure {
     /// macOS denied the database: Full Disk Access has not been granted to this app.
     Blocked(String),
+    /// Any other failure. The read is retried immediately rather than every few seconds.
     Other(String),
 }
 
@@ -148,8 +225,21 @@ impl Failure {
         }
     }
 
-    fn blocked(error: impl std::fmt::Display) -> Self {
-        Self::Blocked(error.to_string())
+    /// Classifies what SQLite reported. Only a database that could not be opened at all is the
+    /// system refusing it; a busy or locked one is Notification Center writing to it, and locking
+    /// the island out for ten seconds over that is what makes a delivery look late.
+    pub(super) fn read(error: rusqlite::Error) -> Self {
+        if match &error {
+            rusqlite::Error::SqliteFailure(inner, _) => matches!(
+                inner.code,
+                ErrorCode::CannotOpen | ErrorCode::PermissionDenied | ErrorCode::NotADatabase
+            ),
+            _ => false,
+        } {
+            Self::Blocked(error.to_string())
+        } else {
+            Self::Other(error.to_string())
+        }
     }
 
     /// Whether macOS refused the database itself (Full Disk Access is missing).
@@ -158,16 +248,55 @@ impl Failure {
     }
 }
 
+/// How the database looked when it was last read. Notification Center writes a delivery into the
+/// write-ahead log as it arrives, so one of these changing is the earliest sign of something new
+/// to read — well before the island is willing to read the whole database again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Stamp {
+    database: Option<FileStamp>,
+    log: Option<FileStamp>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FileStamp {
+    fn of(path: &Path) -> Option<Self> {
+        Some(Self::from(&std::fs::metadata(path).ok()?))
+    }
+}
+
+impl From<&Metadata> for FileStamp {
+    fn from(metadata: &Metadata) -> Self {
+        Self { len: metadata.len(), modified: metadata.modified().ok() }
+    }
+}
+
+/// The current stamp, or `None` while neither file can be found.
+pub(super) fn stamp() -> Option<Stamp> {
+    let dir = database_dir()?;
+    let stamp = Stamp {
+        database: FileStamp::of(&dir.join(DATABASE_FILE)),
+        log: FileStamp::of(&dir.join(WAL_FILE)),
+    };
+    (stamp.database.is_some() || stamp.log.is_some()).then_some(stamp)
+}
+
 /// What the settings page shows while macOS refuses the notification database.
 pub(super) const FULL_DISK_ACCESS_HINT: &str =
     "需要「完全磁盘访问权限」：系统设置 → 隐私与安全性 → 完全磁盘访问权限，勾选 Fly Island，然后重新启动应用。";
 
+fn database_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(DATABASE_DIR))
+}
+
 fn open() -> Result<Connection, Failure> {
-    let Some(home) = std::env::var_os("HOME") else {
-        return Err(Failure::Other("找不到用户主目录，无法读取系统通知。".into()));
-    };
-    let path = PathBuf::from(home).join(DATABASE_PATH);
-    Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(Failure::blocked)
+    let dir = database_dir().ok_or_else(|| Failure::Other("找不到用户主目录，无法读取系统通知。".into()))?;
+    Connection::open_with_flags(dir.join(DATABASE_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(Failure::read)
 }
 
 fn source_of(identifier: &str) -> Option<Source> {

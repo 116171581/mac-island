@@ -27,6 +27,7 @@ ZIP 内包含：
 | `window / topology、monitor` | 显示器拓扑变更和逐屏快照，包含主屏标记；仅用于观测，不修改窗口行为。 |
 | `fullscreen / foreground` | 发生活跃状态、屏幕覆盖或系统信号变化时记前台窗口类名、进程文件名、是否覆盖显示器和 Windows 通知信号。若 Fly Island 自己在前台并沿用上次结果，`retained=true`，未读取的判定输入标为 `not_read`。 |
 | `media / session` | SMTC 会话 AUMID（桌面程序路径只取文件名）和播放状态，切换时记录，不记录曲名、歌词、专辑或播放进度。 |
+| `messages / read、delivered` | macOS 上读系统通知中心的结果与延迟：`read` 的 `state=allowed/blocked/failed/record_failed` 加系统给出的原因（不记通知正文），`delivered` 的来源（`qq` / `wechat`）和从系统送达算起的 `lag_ms`。用来解释提醒为什么晚到或没到。 |
 | `weather / city_search、locate、locate_fallback、forecast` | 请求搜索语言、输入长度及返回城市数；定位方式、回退原因及耗时；天气查询结果与耗时。位置只记城市级名称和一位小数坐标，不记搜索原文、IP、请求 URL 或响应正文。 |
 | `plugin / netease_operation` | 网易云插件安装/卸载结果与原生错误类别。其他插件的启动信息在启动头，现有 stderr 只记录安全分类。 |
 | `update / check` | 检查通道、是否配置代理、结果、可用版本、耗时。不记录代理 URL、清单内容或发布说明。 |

@@ -185,20 +185,10 @@ pub(super) struct State {
     qq_items: Vec<QQNotification>,
     /// Every WeChat message seen since the last clear, newest first, preview switch or not.
     wechat_messages: Vec<WeChatMessage>,
-    /// The newest record id the reader has looked at.
-    cursor: Option<i64>,
     health: Option<Health>,
 }
 
 impl State {
-    pub(super) fn cursor(&self) -> Option<i64> {
-        self.cursor
-    }
-
-    pub(super) fn set_cursor(&mut self, cursor: i64) {
-        self.cursor = Some(cursor);
-    }
-
     /// Whether either switch is on; with both off the listener waits instead of polling.
     pub(super) fn watching(&self) -> bool {
         self.qq.enabled || self.wechat.enabled

@@ -207,6 +207,21 @@ fn an_unchanged_read_does_not_move_the_revision() {
     assert_eq!(state.qq_snapshot().revision, revision);
 }
 
+/// A database that is merely mid-write must not read as "grant Full Disk Access": that state parks
+/// the listener for ten seconds and is what makes a delivery look several seconds late.
+#[test]
+fn only_a_database_that_cannot_be_opened_counts_as_a_permission_problem() {
+    fn sqlite(code: rusqlite::ErrorCode) -> reader::Failure {
+        reader::Failure::read(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error { code, extended_code: 0 },
+            None,
+        ))
+    }
+
+    assert!(!sqlite(rusqlite::ErrorCode::DatabaseBusy).is_blocked());
+    assert!(sqlite(rusqlite::ErrorCode::CannotOpen).is_blocked());
+}
+
 /// Reads the real Notification Center database. The app needs Full Disk Access, so this only runs
 /// by hand (`cargo test --lib -- --ignored --nocapture`) on a machine whose shell has it.
 #[test]
