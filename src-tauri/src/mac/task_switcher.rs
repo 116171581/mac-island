@@ -1,7 +1,8 @@
 //! Keeping the island out of the application switcher.
 //!
-//! The island runs as an accessory application (`LSUIElement`), so it has no Dock
-//! icon and never appears in the Command-Tab switcher; nothing has to be rewritten.
+//! The island runs as an accessory application (`LSUIElement` in `src-tauri/Info.plist`,
+//! kept in place by `set_activation_policy` in `lib.rs`), so it has no Dock icon and never
+//! appears in the Command-Tab switcher; nothing has to be rewritten.
 
 use super::types::HWND;
 

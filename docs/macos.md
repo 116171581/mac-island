@@ -119,6 +119,19 @@ settings entries hide themselves. Everything else — 待办、笔记、剪贴�
 待办计时、AI 会话状态与额度、邮件（IMAP）、翻译、外观与预设、托盘、开机自启、配置导入导出、
 音乐控制与歌词、天气时钟、截图与贴纸、护眼提醒、Agent 审批 — runs on macOS.
 
+### 菜单栏应用，没有程序坞图标 / Menu bar accessory, no Dock icon
+
+岛在 macOS 上是**配件（accessory）应用**：`LSUIElement` 写在 `src-tauri/Info.plist`
+（由 `bundle.macOS.infoPlist` 合并进包的 Info.plist），`lib.rs` 的 setup 里再对
+`tauri dev` 这种无包运行的裸二进制调一次 `set_activation_policy(Accessory)`。所以程序坞里
+不会出现它的图标，Command-Tab 也切不到它；入口只有菜单栏图标和岛自己（`tray.rs`）。
+
+The island is an accessory application on macOS: `LSUIElement` lives in
+`src-tauri/Info.plist` and is merged into the bundle, while setup calls
+`set_activation_policy(Accessory)` so a bare `tauri dev` binary behaves the same. It therefore
+has no Dock icon and never shows up in Command-Tab; the menu bar item and the island itself
+are the only entry points.
+
 ### QQ 通知与微信提醒 / QQ and WeChat reminders
 
 macOS 上这两个功能读的是 **系统通知中心**：QQ 和微信自己把通知交给 macOS，岛再读一份

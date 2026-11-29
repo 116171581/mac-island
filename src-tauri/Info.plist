@@ -8,5 +8,9 @@
     <string>Fly Island 需要控制音乐播放器来执行播放、暂停和切歌。 Fly Island controls your music player to play, pause and skip tracks.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Fly Island</string>
+    <!-- The island lives in the menu bar: an accessory application has no Dock icon and
+         never appears in the Command-Tab switcher. -->
+    <key>LSUIElement</key>
+    <true/>
 </dict>
 </plist>

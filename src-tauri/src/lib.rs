@@ -126,6 +126,17 @@ pub fn run() {
             app_log::init(app.handle());
             #[cfg(target_os = "macos")]
             media_control::prepare_media_remote(app.handle());
+            // The island lives in the menu bar: an accessory application has no Dock icon and
+            // never shows up in Command-Tab. The bundle says the same (`LSUIElement`, see
+            // bundle.macOS.infoPlist and mac/task_switcher.rs); this keeps `tauri dev`, which
+            // runs an unbundled binary, from putting one in the Dock either.
+            #[cfg(target_os = "macos")]
+            if let Err(error) = app
+                .handle()
+                .set_activation_policy(tauri::ActivationPolicy::Accessory)
+            {
+                eprintln!("failed to become a menu bar accessory: {error}");
+            }
             tray::build_tray(app)?;
             if let Err(error) = clipboard_history::init(app.handle()) {
                 eprintln!("failed to initialize clipboard history: {error}");

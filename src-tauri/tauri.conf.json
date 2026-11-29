@@ -126,6 +126,7 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "infoPlist": "Info.plist",
       "minimumSystemVersion": "11.0",
     "signingIdentity": "Fly Island Local Signing",
       "dmg": {
