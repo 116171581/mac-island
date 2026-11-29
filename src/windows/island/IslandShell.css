@@ -294,6 +294,14 @@
   transform: var(--island-panel-shown);
 }
 
+/* 收起（含贴边）时面板并没有卸载，只是 opacity 0 藏在下面，里面的动画照样逐帧跑：实测收起态
+   的渲染进程因此一直有 ~8% CPU（音乐页的均衡器与进度环、Agent 卡片的流光……）。收起态把整棵
+   面板的动画停住，展开再继续；面板反正看不见，观感不变。 */
+.island:not(.island--expanded) .island__expanded *,
+.island--tucked .island__expanded * {
+  animation-play-state: paused !important;
+}
+
 .island__content {
   min-height: 0;
   flex: 1;

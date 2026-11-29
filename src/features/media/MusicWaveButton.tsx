@@ -16,10 +16,15 @@ export function MusicWaveButton({
   onClick: () => void;
 }) {
   const [phase, setPhase] = useState(0);
+  // Whether the platform hands over a real output level (Windows). macOS reports none, so there the
+  // bars only breathe; the CSS keeps the glide for the level and skips it for the breath (see the
+  // stylesheet: a transition restarted every 100ms re-ran the animation machinery on every frame).
+  const hasLevel = isPlaying && audioPeak > 0;
   const className = [
     "music-wave-button",
     isAvailable ? "music-wave-button--available" : "music-wave-button--idle",
     isPlaying ? "music-wave-button--playing" : "music-wave-button--paused",
+    hasLevel ? "music-wave-button--level" : "",
   ]
     .filter(Boolean)
     .join(" ");

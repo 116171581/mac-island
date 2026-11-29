@@ -28,6 +28,14 @@
   opacity: var(--wave-opacity, 0.72);
   transform: scaleY(var(--wave-scale, 0.35));
   transform-origin: 50% 50%;
+}
+
+/* A real level (Windows) arrives ten times a second and the 100ms glide joins one reading to the
+   next into a single wave. macOS has no output level to show, only the breath: there the same
+   transition would be restarted before it ever finished, which kept WebKit's animation machinery
+   running on every frame (measured 2026-11-29: the renderer idled at 8% of a core that way and at
+   1% with the readings jumping straight to their value). */
+.music-wave-button--level span {
   transition:
     opacity 100ms linear,
     transform 100ms linear;
