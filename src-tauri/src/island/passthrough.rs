@@ -14,10 +14,36 @@ use crate::platform;
 /// Logical px beside the collapsed bar that still count as on it, before the island scale.
 const COLLAPSED_HIT_SLOP: f64 = 4.0;
 
+/// Logical px around the island that still counts as approaching it, before the island scale.
+/// Wide enough that a cursor on its way in is caught once more before it arrives, so the loop is
+/// already on its quick cadence when it gets there.
+const APPROACH_SLACK: f64 = 120.0;
+
+/// How long the loop waits between looks, by where the cursor is. 12 ms on the island keeps hover,
+/// the click hand-off and the drag guard immediate; 40 ms within reach of it; 250 ms anywhere else,
+/// which is most of the time and is what keeps a cursor on the far side of the screen from waking
+/// the process twenty-five times a second.
+const ON_ISLAND_POLL_MS: u64 = 12;
+const APPROACHING_POLL_MS: u64 = 40;
+const FAR_POLL_MS: u64 = 250;
+
 // Mirrored by ISLAND_HOVER_CHANGED_EVENT in src/windows/island/api.ts. The payload says
 // whether the cursor is over the island shape. The webview's own mouseleave is unreliable
 // here, because the window stops receiving the cursor as soon as it leaves the shape.
 pub(crate) const ISLAND_HOVER_CHANGED_EVENT: &str = "island-hover-changed";
+
+/// Where the cursor is relative to the island, as the loop's cadence needs it. Read from one
+/// window rectangle, one cursor position and one state snapshot, so the two hit tests can never
+/// disagree about the geometry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CursorReach {
+    /// On the island's own shape: clicks and hover land there.
+    On,
+    /// Outside the shape but inside the box around it that counts as approaching.
+    Near,
+    /// Beyond that: the loop may take its time.
+    Far,
+}
 
 pub(crate) fn start_cursor_passthrough_loop(window: WebviewWindow) {
     thread::spawn(move || {
@@ -51,11 +77,12 @@ pub(crate) fn start_cursor_passthrough_loop(window: WebviewWindow) {
                     continue;
                 }
             }
+            let reach = hwnd.map_or(CursorReach::On, cursor_reach);
             // A press that started on the island (selecting text, dragging a slider or a
             // scrollbar) keeps the window taking the mouse until it is released: passing clicks
             // through mid-drag ended the gesture and dropped the selection being made.
-            let in_shape = hwnd.is_none_or(cursor_is_inside_island)
-                || (!ignoring_cursor && platform::input::is_left_button_down());
+            let in_shape =
+                reach == CursorReach::On || (!ignoring_cursor && platform::input::is_left_button_down());
             // Between the tucked line and the island that slid out from it the cursor still
             // counts as hovering, but clicks keep falling through (corridor.rs).
             let in_corridor = hwnd.is_some_and(|hwnd| corridor_hit(&mut corridor, hwnd, in_shape));
@@ -79,13 +106,19 @@ pub(crate) fn start_cursor_passthrough_loop(window: WebviewWindow) {
                 }
             }
 
-            // 12 ms while the cursor is on the island — hover, the click hand-off and the drag
-            // guard all read from this loop — and 40 ms while it is anywhere else, which is most
-            // of the time: waking eighty times a second for a cursor on the far side of the
-            // screen is what kept the process from ever going quiet.
-            thread::sleep(Duration::from_millis(if is_inside { 12 } else { 40 }));
+            thread::sleep(poll_interval(is_inside, reach));
         }
     });
+}
+
+/// The wait before the next look, from where the cursor is and whether the corridor holds it.
+pub(super) fn poll_interval(is_inside: bool, reach: CursorReach) -> Duration {
+    let millis = match (is_inside, reach) {
+        (true, _) => ON_ISLAND_POLL_MS,
+        (false, CursorReach::Near) => APPROACHING_POLL_MS,
+        (false, _) => FAR_POLL_MS,
+    };
+    Duration::from_millis(millis)
 }
 
 /// Feeds the corridor tracker the window and cursor now; whether the corridor holds the cursor.
@@ -107,14 +140,12 @@ fn corridor_hit(corridor: &mut PeekCorridor, hwnd: HWND, in_shape: bool) -> bool
     hit
 }
 
-pub(super) fn cursor_is_inside_island(hwnd: HWND) -> bool {
-    let Some(window_rect) = platform::window::window_rect(hwnd) else {
-        return true;
+pub(super) fn cursor_reach(hwnd: HWND) -> CursorReach {
+    let (Some(window_rect), Some(cursor)) = (platform::window::window_rect(hwnd), platform::window::cursor_position()) else {
+        // No geometry to judge by: the loop keeps its quick cadence rather than guessing wrong
+        // about a cursor that may well be sitting on the island.
+        return CursorReach::On;
     };
-    let Some(cursor) = platform::window::cursor_position() else {
-        return true;
-    };
-
     let window_width = (window_rect.right - window_rect.left).max(1) as f64;
     let physical_scale = window_width / STAGE_WINDOW_WIDTH;
     let local_x = (cursor.x - window_rect.left) as f64;
@@ -123,10 +154,43 @@ pub(super) fn cursor_is_inside_island(hwnd: HWND) -> bool {
     // Tucked over a game: the edge strip lets everything through, so the cursor reaching the
     // top of the screen never brings the island out or activates it (#73).
     if state.is_tucked && game_quiet() {
-        return false;
+        return CursorReach::Far;
     }
 
-    point_in_island(state, physical_scale, local_x, local_y)
+    reach_at(state, physical_scale, local_x, local_y)
+}
+
+/// The two hit tests the loop runs, in physical stage coordinates.
+pub(super) fn reach_at(state: IslandWindowState, physical_scale: f64, local_x: f64, local_y: f64) -> CursorReach {
+    if point_in_island(state, physical_scale, local_x, local_y) {
+        return CursorReach::On;
+    }
+    if approaching_island(state, physical_scale, local_x, local_y) {
+        return CursorReach::Near;
+    }
+    CursorReach::Far
+}
+
+/// Whether the cursor is inside the island's own box grown by `APPROACH_SLACK`. The rounded
+/// corners are ignored: this only decides how often the loop looks, and at this width the corner
+/// difference is a few pixels nobody can feel.
+fn approaching_island(state: IslandWindowState, physical_scale: f64, local_x: f64, local_y: f64) -> bool {
+    let window_width = STAGE_WINDOW_WIDTH * physical_scale;
+    let slack = APPROACH_SLACK * state.active_scale() * physical_scale;
+    // The tucked island's hot zone is the part the cursor can reach, so that is the box to grow.
+    let (left, top, width, height) = if let Some((width, height)) = state.tuck_style.hot_zone_size().filter(|_| state.is_tucked) {
+        let scale = state.collapsed_scale * physical_scale;
+        let (width, height) = (width * scale, height * scale);
+        ((window_width - width) / 2.0, -f64::from(tucked_top_offset(state, physical_scale)), width, height)
+    } else {
+        let (logical_width, logical_height) = state.active_size();
+        let (width, height) = (logical_width * physical_scale, logical_height * physical_scale);
+        ((window_width - width) / 2.0, 0.0, width, height)
+    };
+    local_x >= left - slack
+        && local_x <= left + width + slack
+        && local_y >= top - slack
+        && local_y <= top + height + slack
 }
 
 /// Physical stage coordinates, shared by the live cursor loop and the DPI tests.

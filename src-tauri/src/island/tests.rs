@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use tauri::PhysicalPosition;
 
 use super::geometry::*;
 use super::glass::parse_hex_color;
-use super::passthrough::{point_in_island, point_in_notch};
+use super::passthrough::{point_in_island, point_in_notch, poll_interval, reach_at, CursorReach};
 use super::state::*;
 
 fn state(mode: IslandMode, scale: f64, expanded_height: f64) -> IslandWindowState {
@@ -492,6 +494,57 @@ fn a_grown_message_preview_sets_the_hit_area_within_the_stage_and_game_previews_
     assert_eq!(notice_size_within_stage(Some(10.0), Some(10.0), 1.0), Some((MIN_COLLAPSED_ISLAND_WIDTH, MIN_COLLAPSED_ISLAND_HEIGHT)));
     assert_eq!(notice_size_within_stage(Some(400.0), None, 1.0), None);
     assert_eq!(notice_size_within_stage(Some(f64::NAN), Some(80.0), 1.0), None);
+}
+
+#[test]
+fn the_cursor_loop_waits_by_how_far_the_cursor_is_from_the_island() {
+    // 12 ms on the island: hover, the click hand-off and the drag guard all read from this loop.
+    assert_eq!(poll_interval(true, CursorReach::On), Duration::from_millis(12));
+    assert_eq!(poll_interval(true, CursorReach::Far), Duration::from_millis(12));
+    // 40 ms while approaching, so an approach is caught on the way in.
+    assert_eq!(poll_interval(false, CursorReach::Near), Duration::from_millis(40));
+    // 250 ms anywhere else — four looks a second instead of the old twenty-five.
+    assert_eq!(poll_interval(false, CursorReach::Far), Duration::from_millis(250));
+}
+
+#[test]
+fn only_the_neighbourhood_of_the_island_counts_as_approaching() {
+    let island = state(IslandMode::Collapsed, 1.0, DEFAULT_EXPANDED_ISLAND_HEIGHT);
+    let (width, height) = island.active_size();
+    let left = (STAGE_WINDOW_WIDTH - width) / 2.0;
+    let middle = height / 2.0;
+
+    assert_eq!(reach_at(island, 1.0, left + width / 2.0, middle), CursorReach::On);
+    // Just off either end of the bar: the loop has to keep looking often.
+    assert_eq!(reach_at(island, 1.0, left - 60.0, middle), CursorReach::Near);
+    assert_eq!(reach_at(island, 1.0, left + width + 60.0, middle), CursorReach::Near);
+    // Below it and beyond the slack: four looks a second are plenty.
+    assert_eq!(reach_at(island, 1.0, left + width / 2.0, height + 60.0), CursorReach::Near);
+    assert_eq!(reach_at(island, 1.0, left - 400.0, middle), CursorReach::Far);
+    assert_eq!(reach_at(island, 1.0, left + width / 2.0, height + 400.0), CursorReach::Far);
+    // The slack follows the island scale, as the hit area does: 100 physical px at 2× is 50
+    // logical, still approaching.
+    assert_eq!(reach_at(island, 2.0, left * 2.0 - 200.0, middle * 2.0), CursorReach::Near);
+    assert_eq!(reach_at(island, 2.0, left * 2.0 - 400.0, middle * 2.0), CursorReach::Far);
+}
+
+#[test]
+fn a_tucked_island_keeps_its_neighbourhood_at_the_screen_edge() {
+    let island = IslandWindowState {
+        is_tucked: true,
+        tuck_style: TuckStyle::Line,
+        collapsed_scale: 1.0,
+        ..IslandWindowState::default()
+    };
+    let (width, height) = island.tuck_style.hot_zone_size().unwrap_or_default();
+    let left = (STAGE_WINDOW_WIDTH - width) / 2.0;
+    let center_x = left + width / 2.0;
+    let bottom = height;
+
+    assert_eq!(reach_at(island, 1.0, center_x, bottom / 2.0), CursorReach::On);
+    assert_eq!(reach_at(island, 1.0, center_x, bottom + 60.0), CursorReach::Near);
+    assert_eq!(reach_at(island, 1.0, center_x, bottom + 400.0), CursorReach::Far);
+    assert_eq!(reach_at(island, 1.0, left - 60.0, bottom / 2.0), CursorReach::Near);
 }
 
 #[test]

@@ -212,11 +212,19 @@ glass_region region=…` 记页面要的范围，`glass_frame reason=region size
 改系统原生模糊之后，同样的悬停 12 秒里菜单栏紫点检出 0 像素（对照：手动截一次图能检出 112 像素）。
 
 第二轮静止开销（2026-11-29 晚，装机之后）：光标不在岛上时穿透循环从每 12 ms 一次放到每 40 ms 一次
-（在岛上仍是 12 ms，悬停、点击与拖动的手感不变）；「显示器跟随」关闭（默认的主屏）时不再每 300 ms
+（在岛上仍是 12 ms，悬停、点击与拖动的手感不变；第四轮又改成按距离分档）；「显示器跟随」关闭（默认的主屏）时不再每 300 ms
 读一次显示器列表，改成 1.5 s；全屏检测从 800 ms 放到 1.5 s；AI 状态轮询从固定 5 Hz 改成「有任务在跑
 5 Hz、空闲 1 Hz」——前端每一次轮询都要过一次 WebKit IPC，5 Hz 与 1 Hz 的差别整个白天都在累积。
 同一台机器、都是屏幕已熄灭并锁定的条件，两份构建实测：主进程 0.15% → 0.10%。当天早些时候桌面亮着、
 岛收起时旧构建约 1.0–1.4%（渲染进程约 0.8%），这一轮之后亮屏的数值只会更低。
+
+第四轮静止开销（还是同一晚）：穿透循环按光标离岛多远分档——在岛上仍是 12 ms，离岛 120 逻辑像素以内
+40 ms，更远 250 ms。光标停在屏幕别处时这条线程从 25 次/秒降到 4 次/秒；往岛上移的途中会先穿过那
+120 像素的近区，一进近区就回到 40 ms，所以悬停手感不变。同一台机器实测（1512×982 @2x，岛收起，
+光标停在岛右下约 400 / 640 像素处，`top` 的 idlew、30 秒窗口）：改之前 14 次/秒，改之后 6 次/秒，
+把光标放进近区再移到岛上则是 14 次/秒（那一档还是 40 ms）。延迟用 `[island] hover` 的时间戳量：
+光标从近区移到岛上，`cursor_enter` 比落点晚 27–39 ms；从远处直接把光标瞬移到岛上最坏等一次
+250 ms 的睡眠，而那是程序才做得到的跳变——手移过去要先穿过近区。
 
 同一版还修了一个落点问题：应用在显示器睡着时启动（这次装机正好碰上），菜单栏的窗口列表是空的，
 岛被放进菜单栏里（`top_inset=0`）。现在顶边距直接取工作区自己的保留高度（macOS 上那就是菜单栏），
@@ -254,13 +262,24 @@ the wave there only breathes), and a collapsed island pauses the panel's animati
 
 A second pass followed the same evening (2026-11-29, after the install): the pass-through loop
 now sleeps 40 ms per look while the cursor is off the island (still 12 ms on it, so hover, clicks
-and dragging feel the same); the monitor-follow loop reads the display list every 1.5 s instead of
+and dragging feel the same; the fourth pass below paces it by distance instead); the monitor-follow
+loop reads the display list every 1.5 s instead of
 every 300 ms while following is off (the default primary monitor); full-screen detection runs every
 1.5 s instead of 800 ms; and the agent-status light polls at 5 Hz only while a task is running and
 at 1 Hz when idle — every poll is one WebKit IPC round trip, and that difference ran all day.
 Measured on two builds of the same machine, both with the display asleep and locked: 0.15% → 0.10%
 of a core in the main process. Earlier that day, with the desktop on and the island collapsed, the
 previous build measured ~1.0–1.4% in the main process and ~0.8% in the renderer.
+
+A fourth pass, the same evening, paced that loop by how far the cursor is from the island: 12 ms on
+it, 40 ms within 120 logical px of it, 250 ms beyond that. A cursor parked elsewhere on the screen
+costs 4 wakes a second instead of 25, and any approach crosses the 120 px band first, so the loop is
+already back on its quick cadence by the time the cursor arrives — hover feels the same. Measured on
+the same machine (1512×982 @2x, island collapsed, cursor parked ~400 / 640 px away, `top`'s idlew
+over 30 s windows): 14 wakes a second before, 6 after, and 14 again with the cursor inside the band
+(that step is still 40 ms). Latency, read off the `[island] hover` timestamps: moving the cursor from
+inside the band onto the island puts `cursor_enter` 27–39 ms behind it; teleporting it there from far
+away waits out at most one 250 ms sleep, which is a jump only a program makes.
 
 The same build also fixes where the island lands when the app starts while the display is asleep
 (which is what happened during this install): the menu bar's window list is empty then, and the
