@@ -190,6 +190,17 @@ glass_region region=…` 记页面要的范围，`glass_frame reason=region size
 5% / 8% / 2%）。旧的抓屏通道则是在主进程里烧 32%（岛后面是持续重绘的窗口时），而且指示灯亮着；
 改系统原生模糊之后，同样的悬停 12 秒里菜单栏紫点检出 0 像素（对照：手动截一次图能检出 112 像素）。
 
+第二轮静止开销（2026-11-29 晚，装机之后）：光标不在岛上时穿透循环从每 12 ms 一次放到每 40 ms 一次
+（在岛上仍是 12 ms，悬停、点击与拖动的手感不变）；「显示器跟随」关闭（默认的主屏）时不再每 300 ms
+读一次显示器列表，改成 1.5 s；全屏检测从 800 ms 放到 1.5 s；AI 状态轮询从固定 5 Hz 改成「有任务在跑
+5 Hz、空闲 1 Hz」——前端每一次轮询都要过一次 WebKit IPC，5 Hz 与 1 Hz 的差别整个白天都在累积。
+同一台机器、都是屏幕已熄灭并锁定的条件，两份构建实测：主进程 0.15% → 0.10%。当天早些时候桌面亮着、
+岛收起时旧构建约 1.0–1.4%（渲染进程约 0.8%），这一轮之后亮屏的数值只会更低。
+
+同一版还修了一个落点问题：应用在显示器睡着时启动（这次装机正好碰上），菜单栏的窗口列表是空的，
+岛被放进菜单栏里（`top_inset=0`）。现在顶边距直接取工作区自己的保留高度（macOS 上那就是菜单栏），
+而且显示器拓扑一变（睡醒、插拔、改缩放）就重新摆一次；日志里 `topology` 行多了 `work=` 字段。
+
 On macOS the glass no longer captures anything: an `NSVisualEffectView` under the page has the
 window server blur the desktop behind the window itself (`src-tauri/src/mac/vibrancy.rs`), so there
 is no capture, no Screen Recording permission, no menu-bar indicator, and no per-frame decode or
@@ -219,6 +230,22 @@ transition now exists only where there is a real output level (Windows; macOS ca
 the wave there only breathes), and a collapsed island pauses the panel's animations
 (`animation-play-state: paused`). The same scene afterwards: ~1.5% of a core in the main process,
 ~1.0% in the renderer, ~0% on the GPU, against 5% / 8% / 2% before.
+
+A second pass followed the same evening (2026-11-29, after the install): the pass-through loop
+now sleeps 40 ms per look while the cursor is off the island (still 12 ms on it, so hover, clicks
+and dragging feel the same); the monitor-follow loop reads the display list every 1.5 s instead of
+every 300 ms while following is off (the default primary monitor); full-screen detection runs every
+1.5 s instead of 800 ms; and the agent-status light polls at 5 Hz only while a task is running and
+at 1 Hz when idle — every poll is one WebKit IPC round trip, and that difference ran all day.
+Measured on two builds of the same machine, both with the display asleep and locked: 0.15% → 0.10%
+of a core in the main process. Earlier that day, with the desktop on and the island collapsed, the
+previous build measured ~1.0–1.4% in the main process and ~0.8% in the renderer.
+
+The same build also fixes where the island lands when the app starts while the display is asleep
+(which is what happened during this install): the menu bar's window list is empty then, and the
+island was placed inside the menu bar (`top_inset=0`). The top margin now comes from the work
+area's own reservation — the menu bar on macOS — and any display-topology change (waking,
+plugging, rescaling) re-places the island; the topology log line carries a `work=` field now.
 
 ### 岛的落点 / Where the island sits
 
