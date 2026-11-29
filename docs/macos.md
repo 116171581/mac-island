@@ -331,3 +331,26 @@ macOS 的岛固定在菜单栏下方 8px，收起态是一颗完整的药丸（`
 
 The island floats 8px below the macOS menu bar as a capsule. Dragging it still works and the
 position sticks; dropping it within 16px of the top returns it to the default spot.
+
+## 官方基线与同步 / Upstream baseline and syncing
+
+本仓库从官方 v3.4.3 的提交 `f486962`（2026-11-28，社区插件适配 #146）复制而来，移植提交
+`33f5b536` 是本地历史的根。仓库的 `upstream` 远程指向官方
+`https://github.com/flyl1u/fly-island`，只用于拉取，push 地址已禁用。
+
+```bash
+git fetch --no-tags upstream main          # 拉官方更新；直连 github.com 慢时先用代理
+git log f486962..upstream/main --oneline   # 官方基线之后新增的提交
+git diff f486962..upstream/main -- src/    # 官方改了什么，按路径查看
+```
+
+移植里原生层是替换实现（`win32/` → `mac/`），两个历史没有共同祖先，不能 merge 或 rebase；
+同步时按文件把官方改动人工落到本仓库对应模块，再照常跑验证。桌面上的 `fly-island-main`
+文件夹是官方仓库的完整镜像（含全部历史），也可以先在那里 `git pull` 再对照。
+
+The port started from the official v3.4.3 commit `f486962` (2026-11-28) and its root commit is
+`33f5b536`. The `upstream` remote points at the official repository for fetching only; its push
+URL is disabled. The native layer is a replacement implementation (`win32/` → `mac/`), so the two
+histories share no ancestor and cannot be merged or rebased — port the relevant official changes
+file by file, then run the usual verification. The `fly-island-main` folder on the Desktop is a
+full mirror of the official repository, so pulling there first and comparing is also fine.
