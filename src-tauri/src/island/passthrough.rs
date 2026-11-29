@@ -79,7 +79,11 @@ pub(crate) fn start_cursor_passthrough_loop(window: WebviewWindow) {
                 }
             }
 
-            thread::sleep(Duration::from_millis(12));
+            // 12 ms while the cursor is on the island — hover, the click hand-off and the drag
+            // guard all read from this loop — and 40 ms while it is anywhere else, which is most
+            // of the time: waking eighty times a second for a cursor on the far side of the
+            // screen is what kept the process from ever going quiet.
+            thread::sleep(Duration::from_millis(if is_inside { 12 } else { 40 }));
         }
     });
 }

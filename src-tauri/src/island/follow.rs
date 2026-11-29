@@ -16,6 +16,10 @@ use crate::platform;
 pub(crate) const ISLAND_POSITION_CLEARED_EVENT: &str = "island-position-cleared";
 
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
+/// While the island stays on the primary monitor (the default) the loop only needs to notice a
+/// display being plugged in, unplugged or rescaled: reading the display list every 300 ms for a
+/// setting that never moves the island is work nobody asked for.
+const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(1500);
 /// Looks in a row the target must stay on another monitor before the island moves, so passing
 /// over a monitor on the way to a third one, or a window flashing up, does not move it.
 const SETTLE_POLLS: u32 = 4;
@@ -31,7 +35,11 @@ pub(crate) fn start_monitor_follow_loop(window: WebviewWindow) {
         let mut pending: Option<((i32, i32, i32, i32), u32)> = None;
         let mut last_topology = monitor_topology_signature(&window);
         loop {
-            thread::sleep(POLL_INTERVAL);
+            let following = !matches!(
+                read_window_state().monitor_follow,
+                MonitorFollow::Primary
+            );
+            thread::sleep(if following { POLL_INTERVAL } else { IDLE_POLL_INTERVAL });
             let state = read_window_state();
             let current_topology = monitor_topology_signature(&window);
             if current_topology.is_none() {

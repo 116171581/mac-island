@@ -17,8 +17,9 @@ use crate::{island, platform};
 pub(crate) const FOREGROUND_FULLSCREEN_CHANGED_EVENT: &str = "foreground-fullscreen-changed";
 
 // Slow enough to cost nothing, quick enough that the island is out of the way soon
-// after a game starts.
-const POLL_INTERVAL: Duration = Duration::from_millis(800);
+// after a game starts: the read walks the window list, so a slower pace is less work
+// for a desktop that has no game in front.
+const POLL_INTERVAL: Duration = Duration::from_millis(1500);
 
 /// Mirrored by ForegroundFullscreen in src/windows/island/api.ts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
