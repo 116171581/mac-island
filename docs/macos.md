@@ -323,6 +323,8 @@ macOS 的岛固定在菜单栏下方 8px，收起态是一颗完整的药丸（`
 读取，见 `docs/design/island.md`）。菜单栏和刘海不是可以贴合的窗口边：以前按 Windows 的
 「刘海」外形画，会在刘海下面多出一条更宽的深色横条，看起来像第二个刘海。岛仍然可以拖动，
 松手会记住位置，贴回顶部 16px 以内会回到默认落点；设置 → 位置里的「上边距」和 8px 取较大者。
+展开时按住 Command（⌘）点住面板的任意空白处同样可以拖动（Windows 版是 Ctrl + 拖；macOS 上
+Ctrl + 左键是右键菜单，所以换成 Command）。
 
 上沿来自 `mac/taskbar_edge.rs` 找到的菜单栏矩形：`CGWindowListCopyWindowInfo` 给的是点，
 `mac/coords.rs` 先换算成物理像素再交给岛的位置计算（`CGDisplayPixelsWide` 报的是点，用它算
@@ -330,7 +332,9 @@ macOS 的岛固定在菜单栏下方 8px，收起态是一颗完整的药丸（`
 看上去就像没有留白）。
 
 The island floats 8px below the macOS menu bar as a capsule. Dragging it still works and the
-position sticks; dropping it within 16px of the top returns it to the default spot.
+position sticks; dropping it within 16px of the top returns it to the default spot. With the
+panel open, holding Command (⌘) and dragging any blank spot moves it too — the Windows build's
+Ctrl + drag, which macOS maps to right click instead.
 
 ## 官方基线与同步 / Upstream baseline and syncing
 

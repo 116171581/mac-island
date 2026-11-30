@@ -38,6 +38,7 @@ import "./IslandGlass.css";
 import "./IslandTuckStyle.css";
 import { useTuckMorph } from "./useTuckMorph";
 import { usePendingOfficeSource } from "../../features/messages/office-im/useOfficeIm";
+import { useWindowDragGesture } from "./useWindowDragGesture";
 
 type IslandShellProps = {
   qqMail: MailController;
@@ -217,6 +218,9 @@ export function IslandShell({
   useCollapsedWheelSwitch(islandRef, wheelSwitches ? onSwitchCollapsedItem ?? null : null);
   const tuckMorphClass = useTuckMorph(isTucked, tuckStyle);
   const contentRef = usePageFadeIn<HTMLDivElement>(page, mode);
+  // Command + drag on a blank spot of the open panel moves the island; plain presses stay with
+  // the page below (the same gesture the Windows build documents as Ctrl + drag).
+  const contentDrag = useWindowDragGesture(positionLocked, onWindowDragStart, { requireMeta: true });
   const panelRef = useMotionLayer<HTMLDivElement>(mode, page, expandedHeight);
   const qqNotificationCount = qqNotifications.snapshot.items.length;
   const wechatPending = wechatReminders.snapshot.pending;
@@ -375,7 +379,9 @@ export function IslandShell({
               onMinimize={onMinimize}
               onWindowDragStart={onWindowDragStart}
             />
-            <div ref={contentRef} className="island__content">{children}</div>
+            <div ref={contentRef} className="island__content" {...contentDrag.surfaceProps}>
+              {children}
+            </div>
           </div>
           {/* One layer for every button the island names: the header's, and the toolbar icons of
               the panel below, whose names are drawn outside the island's clipping — where neither

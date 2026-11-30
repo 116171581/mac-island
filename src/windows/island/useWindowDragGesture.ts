@@ -1,4 +1,9 @@
-import { useCallback, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 /** How far (px) the pointer moves before a press becomes a window drag. */
 const DRAG_THRESHOLD = 3;
@@ -35,10 +40,23 @@ function dragIntent(target: EventTarget | null): DragIntent {
 }
 
 /**
+ * What a surface asks of the gesture. `requireMeta` arms the drag only while Command (⌘) is
+ * held: the open panel's content moves the island this way (the Windows build's Ctrl + drag)
+ * without taking plain presses away from the page below.
+ */
+export type WindowDragOptions = {
+  requireMeta?: boolean;
+};
+
+/**
  * Starts a native window drag once the primary pointer moves 3px from where
  * it was pressed; `didDragRef` lets the following click be ignored.
  */
-export function useWindowDragGesture(disabled: boolean, onWindowDragStart: () => void) {
+export function useWindowDragGesture(
+  disabled: boolean,
+  onWindowDragStart: () => void,
+  { requireMeta = false }: WindowDragOptions = {},
+) {
   const didDragRef = useRef(false);
   const windowDragRef = useRef<{
     pointerId: number;
@@ -51,7 +69,7 @@ export function useWindowDragGesture(disabled: boolean, onWindowDragStart: () =>
     (event: ReactPointerEvent<HTMLElement>) => {
       didDragRef.current = false;
       windowDragRef.current = null;
-      if (event.button !== 0 || disabled) {
+      if (event.button !== 0 || disabled || (requireMeta && !event.metaKey)) {
         return;
       }
 
@@ -73,7 +91,7 @@ export function useWindowDragGesture(disabled: boolean, onWindowDragStart: () =>
         event.currentTarget.setPointerCapture(event.pointerId);
       }
     },
-    [disabled],
+    [disabled, requireMeta],
   );
 
   const handleWindowDragMove = useCallback(
@@ -111,5 +129,24 @@ export function useWindowDragGesture(disabled: boolean, onWindowDragStart: () =>
     windowDragRef.current = null;
   }, []);
 
-  return { didDragRef, prepareWindowDrag, handleWindowDragMove, cancelWindowDrag };
+  /** Eats the click a finished drag would otherwise hand to whatever the pointer came up on. */
+  const suppressClickAfterDrag = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+    if (!didDragRef.current) {
+      return;
+    }
+    didDragRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, []);
+
+  // Ready to spread on a surface that drags the window itself (the open panel's content).
+  const surfaceProps = {
+    onPointerDown: prepareWindowDrag,
+    onPointerMove: handleWindowDragMove,
+    onPointerUp: cancelWindowDrag,
+    onPointerCancel: cancelWindowDrag,
+    onClickCapture: suppressClickAfterDrag,
+  };
+
+  return { didDragRef, prepareWindowDrag, handleWindowDragMove, cancelWindowDrag, suppressClickAfterDrag, surfaceProps };
 }
