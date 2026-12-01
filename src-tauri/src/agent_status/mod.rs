@@ -396,7 +396,7 @@ pub async fn get_agent_usage() -> Result<Option<usage::AgentUsage>, String> {
     let magpie = magpie::read_usage(&usage::claude_dir(&home_dir)).await;
     tauri::async_runtime::spawn_blocking(move || {
         magpie.or_else(|| {
-            let desktop = claude_desktop_usage::read_usage(snapshot::current_unix_millis());
+            let desktop = claude_desktop_usage::read_usage(&home_dir, snapshot::current_unix_millis());
             [usage::read_usage(&home_dir), desktop].into_iter().flatten().max_by_key(|usage| usage.updated_at)
         })
     })

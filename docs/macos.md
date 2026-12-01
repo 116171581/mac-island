@@ -185,6 +185,26 @@ apart reached the database in one write 5.1 s after the last one, still carrying
 delivery times — for those five seconds behind a banner there is nothing to read. The island's own
 share is now about a third of a second, most of it the quarter-second between two looks at the files.
 
+### Claude Desktop 的会话 / Claude Desktop sessions
+
+Claude Desktop 在 macOS 上跑「本地代理模式」时，每个会话有自己的沙盒：
+`~/Library/Application Support/Claude*/local-agent-mode-sessions/<账号>/<组织>/<沙盒>/`，
+转录与活动登记表就在沙盒自己的 `.claude/projects`、`.claude/sessions` 里（`Claude-3p`、
+`Claude-Magpie-3p` 这类第三方部署各有一份）。岛的会话列表除了 CLI 的 `~/.claude`，也扫这些
+沙盒：桌面里的对话会像 Claude Code 会话一样出现在 Agent 页，带标题与运行状态，点开时尝试用
+桌面应用自己的链接（`claude://code/continue?session=local_…`，会话记录取自同目录的
+`local_*.json`）跳回那条对话。不装钩子也能看到这些会话；状态灯和完成提醒仍然只认钩子，
+而桌面应用没有钩子入口，所以它们只影响 Agent 页的会话列表。
+
+On macOS the Claude desktop app runs local agent mode as Claude Code: each conversation gets a
+sandbox under `~/Library/Application Support/Claude*/local-agent-mode-sessions/<account>/<org>/`,
+with its transcript and live-session registry inside that sandbox's own `.claude` (third-party
+profiles such as `Claude-3p` and `Claude-Magpie-3p` keep one each). Besides the CLI's `~/.claude`,
+the island's session list scans those sandboxes, so desktop conversations show up on the Agent page
+like any Claude Code session — title, phase, and a click that tries the app's own link back into the
+conversation. No hooks are needed to list them; the status light and completion notices stay
+hook-driven, and the desktop app has no hooks of its own, so they keep covering the CLI only.
+
 ### 玻璃材质的开销 / What the glass costs
 
 macOS 的玻璃不抓屏：`NSVisualEffectView` 放在页面下面，窗口服务器把岛后面的桌面**直接**模糊

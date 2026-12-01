@@ -572,6 +572,69 @@ fn recent_sessions_are_listed_running_first() {
 }
 
 #[test]
+fn a_desktop_agent_mode_session_uses_the_registry_beside_its_transcript() {
+    use super::session_scan::{list_sessions, ACTIVE_WINDOW_MS};
+    use std::time::{Duration, SystemTime};
+
+    let (home, _app) = temp_dirs();
+    // The desktop app runs its local agent mode in a sandbox under the user's Library folder and
+    // keeps the transcript, and the registry, inside that sandbox's own `.claude`.
+    let sandbox = home
+        .join("Library")
+        .join("Application Support")
+        .join("Claude-3p")
+        .join("local-agent-mode-sessions")
+        .join("acct")
+        .join("00000000")
+        .join("6380ba9f");
+    let project = sandbox.join(".claude").join("projects").join("session");
+    fs::create_dir_all(&project).unwrap();
+    let transcript = project.join("5d59a73b-a274.jsonl");
+    fs::write(
+        &transcript,
+        [
+            user_line(json!("跑个长任务")),
+            line(json!({"type": "assistant", "sessionId": "5d59a73b-a274", "cwd": "/Users/huo/out",
+                "message": {"model": "claude-opus-5-5", "stop_reason": "tool_use", "content": [{"type": "tool_use", "name": "Bash"}]}})),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&transcript)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+
+    let listed = || list_sessions(&home, None, &WaitingNotifications::new(), ACTIVE_WINDOW_MS);
+    let sessions = listed();
+    assert_eq!(sessions.len(), 1, "the sandbox transcript is listed beside the CLI's");
+    assert_eq!(sessions[0].provider, "claudeCode");
+    assert_eq!(sessions[0].session_id, "5d59a73b-a274");
+    // The user's own ~/.claude keeps no registry here: nothing says the session ended.
+    assert_eq!(sessions[0].phase, "running");
+
+    // The sandbox's own registry decides; the test process stands in for the agent's.
+    let registry = sandbox.join(".claude").join("sessions");
+    fs::create_dir_all(&registry).unwrap();
+    let pid = std::process::id();
+    let started = crate::platform::process_times::start_time(pid).unwrap();
+    let entry = |session_id: &str| {
+        fs::write(
+            registry.join(format!("{pid}.json")),
+            json!({"pid": pid, "sessionId": session_id, "procStart": started.to_string()}).to_string(),
+        )
+        .unwrap();
+    };
+    entry("5d59a73b-a274");
+    assert_eq!(listed()[0].phase, "running");
+    // Registered without this session: it has ended, and the phase says so at once.
+    entry("another-session");
+    assert_eq!(listed()[0].phase, "completed");
+}
+
+#[test]
 fn a_session_keeps_the_folder_it_started_in() {
     use super::session_scan::list_sessions;
 
@@ -1765,6 +1828,16 @@ fn claude_desktop_opens_its_own_session_for_a_claude_code_id() {
     assert_eq!(desktop_session_id(&app, "cli-4"), None);
     assert_eq!(desktop_session_id(&app, "cli-5"), None);
     assert_eq!(desktop_session_id(&app, "missing"), None);
+
+    // Local agent mode keeps the same records, one folder over.
+    let local = app.join("local-agent-mode-sessions").join("acct").join("00000000");
+    fs::create_dir_all(&local).unwrap();
+    fs::write(
+        local.join("local_ddd-6.json"),
+        json!({"sessionId": "local_ddd-6", "cliSessionId": "cli-6", "lastActivityAt": 30, "isArchived": false}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(desktop_session_id(&app, "cli-6").as_deref(), Some("local_ddd-6"));
 }
 
 #[test]

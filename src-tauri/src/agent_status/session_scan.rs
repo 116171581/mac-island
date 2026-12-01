@@ -14,6 +14,7 @@ use super::markers::AGENT_RUNNING_STALE_AFTER_MS;
 
 const CODEX_SILENT_STALE_AFTER_MS: i64 = 30 * 60 * 1000;
 use super::codex_activity::CodexActivity;
+use super::conversation_link;
 use super::notifications::{compacting_sessions, is_waiting, WaitingNotifications};
 use super::session_host::codex_host;
 use super::session_process::running_sessions;
@@ -50,7 +51,7 @@ pub(super) fn list_sessions(
     window_ms: i64,
 ) -> Vec<AgentSessionSummary> {
     let compacting = app_dir.map(|dir| compacting_sessions(dir, current_unix_millis())).unwrap_or_default();
-    scan(home_dir, app_dir, waiting, &compacting, window_ms, None)
+    scan(home_dir, app_dir, waiting, &compacting, window_ms)
 }
 
 fn scan(
@@ -59,15 +60,15 @@ fn scan(
     waiting: &WaitingNotifications,
     compacting: &HashMap<String, i64>,
     window_ms: i64,
-    registry: Option<HashSet<String>>,
 ) -> Vec<AgentSessionSummary> {
     let now = current_unix_millis();
     let mut cache = SESSION_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut sessions = Vec::new();
 
     let codex_index = read_tail(&home_dir.join(".codex").join("session_index.jsonl"));
-    // Claude Code's registry of live sessions, read once and only if some session needs it.
-    let mut live_claude = registry;
+    // Claude Code's registries of live sessions, one per home (the user's own and the desktop
+    // app's sandboxes), read once each and only if some session needs it.
+    let mut live_claude: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (provider, path, modified) in recent_session_files(home_dir, now, window_ms) {
         // The phase is worked out here, because a working session turns stale, or stops
         // waiting, without its file changing.
@@ -77,7 +78,7 @@ fn scan(
             let asked_user = is_waiting(waiting, &summary.session_id, summary.updated_at);
             let mid_turn = matches!(state, TurnState::Working | TurnState::AwaitingUser);
             summary.closed = has_ended(app_dir, &summary.session_id)
-                .unwrap_or_else(|| left_claude_registry(home_dir, &summary, now, &mut live_claude));
+                .unwrap_or_else(|| left_claude_registry(&path, &summary, now, &mut live_claude));
             let ended = mid_turn && summary.closed;
             // Compacting writes nothing to the transcript until it is done, for up to minutes;
             // the session works meanwhile, whether the turn or `/compact` started it.
@@ -137,22 +138,41 @@ fn has_ended(app_dir: Option<&Path>, session_id: &str) -> Option<bool> {
 }
 
 /// For a Claude Code session the hooks did not record: whether it has left Claude Code's own
-/// registry of running sessions (`~/.claude/sessions`). Sessions closed in the VS Code extension
-/// often skip SessionEnd, and would otherwise stay listed as running. Only once the file has been
-/// quiet for a while, as a session just started may not be registered yet, and only when this
-/// Claude Code keeps the registry at all.
+/// registry of running sessions (`<home>/.claude/sessions`). Sessions closed in the VS Code
+/// extension often skip SessionEnd, and would otherwise stay listed as running. Only once the
+/// file has been quiet for a while, as a session just started may not be registered yet, and
+/// only when this Claude Code keeps the registry at all. The desktop app's local agent mode runs
+/// its Claude Code in a sandbox of its own, so the registry is found from the transcript instead
+/// of the user's home.
 fn left_claude_registry(
-    home_dir: &Path,
+    transcript: &Path,
     summary: &AgentSessionSummary,
     now: i64,
-    live: &mut Option<HashSet<String>>,
+    live: &mut HashMap<PathBuf, HashSet<String>>,
 ) -> bool {
-    summary.provider == "claudeCode"
-        && now - summary.updated_at > REGISTRY_GRACE_MS
-        && (live.is_some() || home_dir.join(".claude").join("sessions").is_dir())
-        && !live
-            .get_or_insert_with(|| running_sessions(home_dir).into_keys().collect())
-            .contains(&summary.session_id)
+    if summary.provider != "claudeCode" || now - summary.updated_at <= REGISTRY_GRACE_MS {
+        return false;
+    }
+    let Some(home) = claude_home_of(transcript) else {
+        return false;
+    };
+    if !home.join(".claude").join("sessions").is_dir() {
+        return false;
+    }
+    !live
+        .entry(home.to_path_buf())
+        .or_insert_with(|| running_sessions(home).into_keys().collect())
+        .contains(&summary.session_id)
+}
+
+/// The home whose `.claude` holds this transcript: the user's own for a CLI session, or the
+/// desktop app's per-session sandbox (`<sandbox>/.claude/projects/<project>/<id>.jsonl`).
+fn claude_home_of(transcript: &Path) -> Option<&Path> {
+    transcript
+        .ancestors()
+        .take(6)
+        .find(|dir| dir.file_name().is_some_and(|name| name == ".claude"))?
+        .parent()
 }
 
 type SessionFile = (&'static str, PathBuf, i64);
@@ -178,6 +198,21 @@ fn recent_session_files(home_dir: &Path, now: i64, window_ms: i64) -> Vec<Sessio
                 .is_some_and(|extension| extension == "jsonl")
             {
                 push_recent("claudeCode", path);
+            }
+        }
+    }
+
+    // The desktop app's local agent mode runs Claude Code in a sandbox of its own and writes the
+    // same transcripts there: <sandbox>/.claude/projects/<project>/<session>.jsonl.
+    for sandbox in conversation_link::claude_desktop_sandboxes(home_dir) {
+        for project in read_dir_paths(&sandbox.join(".claude").join("projects")) {
+            for path in read_dir_paths(&project) {
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "jsonl")
+                {
+                    push_recent("claudeCode", path);
+                }
             }
         }
     }

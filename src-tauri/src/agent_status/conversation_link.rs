@@ -48,7 +48,7 @@ pub(super) fn conversation_link(home_dir: &Path, app: &str, provider: &str, sess
     }
     let is_codex = provider == "codex";
     if app == CLAUDE_DESKTOP_APP && !is_codex {
-        let local_id = claude_desktop_roots().iter().find_map(|root| desktop_session_id(root, session_id))?;
+        let local_id = claude_desktop_roots(home_dir).iter().find_map(|root| desktop_session_id(root, session_id))?;
         return Some(format!("claude://code/continue?session={local_id}"));
     }
     if CODEX_DESKTOP_APPS.contains(&app) && is_codex {
@@ -91,8 +91,10 @@ pub(super) fn codex_fallback_link(home_dir: &Path, session_id: &str) -> Option<S
 }
 
 /// Folders Claude desktop may keep its data in: `%APPDATA%\Claude` for the installer build;
-/// the Store build's `%LOCALAPPDATA%\Claude-Data\<package>` or its virtualized `%APPDATA%`.
-pub(super) fn claude_desktop_roots() -> Vec<PathBuf> {
+/// the Store build's `%LOCALAPPDATA%\Claude-Data\<package>` or its virtualized `%APPDATA%`;
+/// on macOS `~/Library/Application Support/Claude`, plus the profiles a third-party deployment
+/// keeps beside it (`Claude-3p`, `Claude-Magpie-3p`).
+pub(super) fn claude_desktop_roots(home_dir: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(roaming) = env::var_os("APPDATA").map(PathBuf::from) {
         roots.push(roaming.join("Claude"));
@@ -106,7 +108,27 @@ pub(super) fn claude_desktop_roots() -> Vec<PathBuf> {
                 .map(|package| package.join("LocalCache").join("Roaming").join("Claude")),
         );
     }
+    let support = home_dir.join("Library").join("Application Support");
+    roots.extend(dir_entries(&support).into_iter().filter(|path| {
+        path.is_dir() && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("Claude"))
+    }));
     roots
+}
+
+/// The desktop app's per-session sandboxes: homes where its local agent mode runs Claude Code
+/// (`<root>/local-agent-mode-sessions/<account>/<org>/<sandbox>/.claude/projects/...`). The
+/// sandbox is the folder that keeps a `.claude`; its account folder also holds `local_*.json`
+/// records and a usage ledger.
+pub(super) fn claude_desktop_sandboxes(home_dir: &Path) -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    for root in claude_desktop_roots(home_dir) {
+        for account in dir_entries(&root.join("local-agent-mode-sessions")) {
+            for org in dir_entries(&account) {
+                homes.extend(dir_entries(&org).into_iter().filter(|path| path.join(".claude").is_dir()));
+            }
+        }
+    }
+    homes
 }
 
 fn dir_entries(dir: &Path) -> Vec<PathBuf> {
@@ -115,25 +137,29 @@ fn dir_entries(dir: &Path) -> Vec<PathBuf> {
 
 /// Claude desktop's own id (`local_<uuid>`) for the Claude Code session `cli_session_id`, from the
 /// session files under `root`. Archived sessions are left out: the app does not open them by link.
-/// A session resumed under a new Claude Code id is found by its latest one too.
+/// A session resumed under a new Claude Code id is found by its latest one too. The Code tab kept
+/// its records in `claude-code-sessions`; local agent mode keeps them in
+/// `local-agent-mode-sessions` instead, both `local_<id>.json` per account and organization.
 pub(super) fn desktop_session_id(root: &Path, cli_session_id: &str) -> Option<String> {
     let mut best: Option<(i64, String)> = None;
-    for account in dir_entries(&root.join("claude-code-sessions")) {
-        for org in dir_entries(&account) {
-            for path in dir_entries(&org) {
-                let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-                if !name.starts_with("local_") || !name.ends_with(".json") {
-                    continue;
-                }
-                let Some(session) = read_json(&path) else { continue };
-                let matches = ["cliSessionId", "lastAssistantCliSessionId"]
-                    .iter()
-                    .any(|key| session[*key].as_str() == Some(cli_session_id));
-                let local_id = session["sessionId"].as_str().filter(|id| is_desktop_session_id(id));
-                if let (true, false, Some(local_id)) = (matches, session["isArchived"] == true, local_id) {
-                    let active = session["lastActivityAt"].as_i64().unwrap_or(0);
-                    if best.as_ref().is_none_or(|(best_active, _)| active > *best_active) {
-                        best = Some((active, local_id.to_string()));
+    for folder in ["claude-code-sessions", "local-agent-mode-sessions"] {
+        for account in dir_entries(&root.join(folder)) {
+            for org in dir_entries(&account) {
+                for path in dir_entries(&org) {
+                    let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+                    if !name.starts_with("local_") || !name.ends_with(".json") {
+                        continue;
+                    }
+                    let Some(session) = read_json(&path) else { continue };
+                    let matches = ["cliSessionId", "lastAssistantCliSessionId"]
+                        .iter()
+                        .any(|key| session[*key].as_str() == Some(cli_session_id));
+                    let local_id = session["sessionId"].as_str().filter(|id| is_desktop_session_id(id));
+                    if let (true, false, Some(local_id)) = (matches, session["isArchived"] == true, local_id) {
+                        let active = session["lastActivityAt"].as_i64().unwrap_or(0);
+                        if best.as_ref().is_none_or(|(best_active, _)| active > *best_active) {
+                            best = Some((active, local_id.to_string()));
+                        }
                     }
                 }
             }

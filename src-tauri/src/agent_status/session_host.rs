@@ -10,6 +10,7 @@ use std::{
 
 use serde::Serialize;
 
+use super::conversation_link;
 use super::orca;
 use super::session_memory::{self, SeenSession};
 use super::session_process::{ancestor_chain, running_sessions};
@@ -61,6 +62,8 @@ const KNOWN_HOSTS: &[(&str, &str, &str)] = &[
     ("codex", "Codex", "app"),
     // The Codex desktop app moved into the ChatGPT package; its executable is ChatGPT.exe.
     ("chatgpt", "Codex", "app"),
+    // The Claude desktop app hosts its own Claude Code sessions (local agent mode).
+    ("claude", "Claude", "app"),
     ("deepseek harness", "DeepSeek Harness", "app"),
     ("dsh-desktop", "DSH Desktop", "app"),
     ("dsh desktop", "DSH Desktop", "app"),
@@ -133,7 +136,7 @@ const HOST_RETRY_MS: i64 = 30_000;
 /// Windows are only enumerated when such a session exists.
 pub(super) fn attach_hosts(home_dir: &Path, app_dir: Option<&Path>, sessions: &mut [AgentSessionSummary]) {
     let now = current_unix_millis();
-    let running = running_sessions(home_dir);
+    let running = running_sessions_everywhere(home_dir);
     let record = |id: &str| app_dir.and_then(|dir| session_records::read(dir, id));
     let unknown: Vec<(String, u32, Option<String>)> = sessions
         .iter()
@@ -176,6 +179,16 @@ pub(super) fn attach_hosts(home_dir: &Path, app_dir: Option<&Path>, sessions: &m
             session.host = Some(host_for_exe(&exe));
         }
     }
+}
+
+/// Every Claude Code registry on this computer: the user's own, and the ones the Claude desktop
+/// app keeps inside its per-session sandboxes, whose sessions are listed beside the CLI's.
+fn running_sessions_everywhere(home_dir: &Path) -> HashMap<String, u32> {
+    let mut running = running_sessions(home_dir);
+    for sandbox in conversation_link::claude_desktop_sandboxes(home_dir) {
+        running.extend(running_sessions(&sandbox));
+    }
+    running
 }
 
 /// Process id -> executable path, for every process with a visible, unowned, titled window.

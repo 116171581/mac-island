@@ -27,8 +27,8 @@ const SEVEN_DAYS_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const MODEL_WINDOWS: &[(&str, &str)] = &[("so", "Opus"), ("sn", "Sonnet")];
 
 /// The newest sample among the Claude desktop installs on this computer; `None` without one.
-pub(super) fn read_usage(now: i64) -> Option<AgentUsage> {
-    claude_desktop_roots()
+pub(super) fn read_usage(home_dir: &Path, now: i64) -> Option<AgentUsage> {
+    claude_desktop_roots(home_dir)
         .iter()
         .flat_map(|root| [root.join(FILE_NAME), root.join("appdata").join(FILE_NAME)])
         .filter_map(|path| read_text(&path))
