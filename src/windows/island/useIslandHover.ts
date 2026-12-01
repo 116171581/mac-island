@@ -58,6 +58,7 @@ export function useIslandHover({ settings, navigation, quiet, browserOnIslandMon
     hoverDwellDelayMs: browserOnIslandMonitor ? settings.browserAutoTuckDelaySeconds * 1_000 : 0,
     clickToOpen: browserOnIslandMonitor && settings.browserAutoTuckClickToOpen,
     isPeeking: isPeeking && mode === "collapsed",
+    isTucked,
     onPeek: peekIsland,
     onOpen: openCurrentPage,
     blocked: quiet,

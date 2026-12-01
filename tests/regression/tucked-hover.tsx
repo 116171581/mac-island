@@ -53,6 +53,7 @@ function Harness() {
     hoverDwellDelayMs: browserHoverDelay,
     clickToOpen,
     isPeeking: navigation.isPeeking && navigation.mode === "collapsed",
+    isTucked: navigation.isTucked,
     onPeek: navigation.peekIsland,
     onOpen: () => navigation.openIslandPage("todo", "hover"),
     blocked: false,
@@ -112,6 +113,18 @@ async function runChecks() {
     await hover(false);
     await wait(450);
     check(state() === "collapsed/tucked", "悬停展开：鼠标移开后面板关闭，岛屿收回边缘");
+
+    // Only the native hover signal arrives: the window started taking the cursor while it was
+    // already resting on the line, so the page gets no mouseenter (macOS, another app in front).
+    await act(async () => island.minimizeToEdge());
+    await hover(true);
+    await wait(80);
+    check(state() === "collapsed/out", "网页收不到鼠标移入时，原生悬停信号也立即露出岛屿");
+    await wait(400);
+    check(state() === "expanded/out" && island.isPeeking, "网页收不到鼠标移入时，停留后照样展开面板");
+    await hover(false);
+    await wait(450);
+    check(state() === "collapsed/tucked", "原生悬停信号移开后岛屿收回边缘");
 
     // Passing over the edge on the way to a browser tab does not open the panel.
     await arrive();
