@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getMediaState, listenMediaSessionChanged, seekMedia, sendMediaCommand, type MediaCommand, type MediaPlaybackStatus, type MediaState } from "./api";
 import { isIslandMoving } from "../../lib/islandMotion";
-import { AUDIO_ACTIVE_THRESHOLD, DEFAULT_MEDIA_STATE, isSameMediaState } from "./mediaState";
+import { AUDIO_ACTIVE_THRESHOLD, DEFAULT_MEDIA_STATE, hasPlayingMediaSession, isSameMediaState } from "./mediaState";
 import { isSameTrack, keptAnchor, steadyAnchor } from "./positionAnchor";
 import { playbackPosition } from "./lyrics/lrc";
 import { advanceClock, clockPosition, hasTimeline, setClockPosition, NO_CLOCK, type TrackClock } from "./trackClock";
 import { useAudioLevel } from "./useAudioLevel";
 import { pickMediaSource } from "./pickMediaSource";
+import { useMediaControls, type VolumeIntent } from "./useMediaControls";
 import { useMusicSourcePriority } from "./useMusicSourcePriority";
 import { useMusicShortcutRegistration } from "./useMusicShortcuts";
 
 /**
  * Media session state, playback commands and the source the island currently controls.
  * With `enabled` false (music switched off) nothing is polled and the state stays empty.
- * `showsLevel` says whether the output level is on screen (the collapsed island's waveform);
+ * `waveformOnScreen` says whether the collapsed waveform slot can show the output level;
  * while it is not, the level is neither polled nor folded in, so it re-renders nothing.
  */
-export function useMediaState(enabled = true, showsLevel = true) {
+export function useMediaState(enabled: boolean, waveformOnScreen: boolean, waveformPlayingOnly: boolean) {
   const [mediaState, setMediaState] =
     useState<MediaState>(DEFAULT_MEDIA_STATE);
   useMusicShortcutRegistration(enabled, mediaState.activeSessionId ?? undefined);
@@ -24,11 +25,9 @@ export function useMediaState(enabled = true, showsLevel = true) {
   const [mediaCommandError, setMediaCommandError] = useState<string | null>(
     null,
   );
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const mediaTargetRef = useRef<string | null>(null);
-  const showsLevelRef = useRef(showsLevel);
-  useEffect(() => {
-    showsLevelRef.current = showsLevel;
-  }, [showsLevel]);
   const isRefreshingMediaState = useRef(false);
   // A change event that came while a read was under way: read again once it is done.
   const refreshAgain = useRef(false);
@@ -43,13 +42,23 @@ export function useMediaState(enabled = true, showsLevel = true) {
     status: MediaPlaybackStatus;
     expiresAt: number;
   } | null>(null);
+  const mediaStateRef = useRef(mediaState);
+  mediaStateRef.current = mediaState;
+  const volumeIntent = useRef<VolumeIntent | null>(null);
   const { musicSourcePriority, archivedMusicSources, reorderMusicSource, removeMusicSource } =
     useMusicSourcePriority(mediaState.sessions);
+  const showWaveform = !waveformPlayingOnly || hasPlayingMediaSession(mediaState.sessions, archivedMusicSources);
+  const showsLevel = waveformOnScreen && showWaveform;
+  const showsLevelRef = useRef(showsLevel);
+  useEffect(() => {
+    showsLevelRef.current = showsLevel;
+  }, [showsLevel]);
   // Archived players (Settings → Music) are not followed, even when Windows offers nothing else.
   const archivedIdsRef = useRef<ReadonlySet<string>>(new Set());
   const archivedKey = JSON.stringify(archivedMusicSources.map((source) => source.id));
 
   const refreshMediaState = useCallback(async () => {
+    if (!enabledRef.current) return;
     if (isRefreshingMediaState.current) {
       refreshAgain.current = true;
       return;
@@ -62,6 +71,7 @@ export function useMediaState(enabled = true, showsLevel = true) {
       const read = await getMediaState(
         mediaTargetRef.current ?? undefined,
       );
+      if (!enabledRef.current) return;
       // With no other player in the order to pick, Windows answers with its current session; when
       // that is an archived player the island shows no music, keeping only the session list.
       const nextMediaState: MediaState = read.activeSessionId && archivedIdsRef.current.has(read.activeSessionId)
@@ -97,6 +107,10 @@ export function useMediaState(enabled = true, showsLevel = true) {
         // Off screen, the peak stays as it was: a new one each poll re-rendered the open island.
         const audioPeak = !audioActive ? 0 : showsLevelRef.current ? nextPeak : currentState.audioPeak;
 
+        const pendingVolume = volumeIntent.current;
+        const volume = pendingVolume && now < pendingVolume.expiresAt ? pendingVolume.volume : nextMediaState.volume;
+        if (pendingVolume && now >= pendingVolume.expiresAt) volumeIntent.current = null;
+
         const reading: MediaState = {
           ...nextMediaState,
           ...timeline,
@@ -104,6 +118,7 @@ export function useMediaState(enabled = true, showsLevel = true) {
           audioActive,
           audioPeak,
           playbackStatus,
+          volume,
         };
         // Until the player catches up with a seek or a play / pause from here, its readings are behind.
         const behind = intentActive || isSeeking.current || generation !== seekGeneration.current;
@@ -120,12 +135,12 @@ export function useMediaState(enabled = true, showsLevel = true) {
       });
     } catch (error) {
       console.error("Failed to read media state", error);
-      setMediaState(DEFAULT_MEDIA_STATE);
+      if (enabledRef.current) setMediaState(DEFAULT_MEDIA_STATE);
     } finally {
       isRefreshingMediaState.current = false;
       if (refreshAgain.current) {
         refreshAgain.current = false;
-        void refreshMediaState();
+        if (enabledRef.current) void refreshMediaState();
       }
     }
   }, []);
@@ -161,6 +176,15 @@ export function useMediaState(enabled = true, showsLevel = true) {
       ...current, positionMs: clockPosition(clock, now), updatedAt: now,
     });
   }, []);
+
+  const { setVolume, setPlayMode, stateWithCapabilities } = useMediaControls(
+    mediaState,
+    mediaStateRef,
+    volumeIntent,
+    setMediaState,
+    setMediaCommandError,
+    refreshMediaState,
+  );
 
   const runMediaCommand = useCallback(
     async (command: MediaCommand) => {
@@ -317,13 +341,16 @@ export function useMediaState(enabled = true, showsLevel = true) {
   }, [effectiveMediaTarget, enabled, refreshMediaState]);
 
   return {
-    mediaState,
+    mediaState: stateWithCapabilities,
+    showWaveform,
     isMediaTrackChanging,
     mediaCommandError,
     musicSourcePriority,
     runMediaCommand,
     seekTo,
     calibrate,
+    setVolume,
+    setPlayMode,
     reorderMusicSource,
     removeMusicSource,
   };

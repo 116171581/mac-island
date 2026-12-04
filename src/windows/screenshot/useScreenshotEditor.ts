@@ -17,6 +17,8 @@ import type { ScreenRect } from "../../features/screenshot/api";
 import { FALLBACK_FONTS } from "./useScreenshotCapture";
 import { patchAnnotation, type AnnotationStylePatch } from "../../features/screenshot/annotationEditing";
 
+import { useAnnotationHistory } from "./useAnnotationHistory";
+
 export type TextFormat = { bold: boolean; italic: boolean; underline: boolean; strike: boolean };
 
 export type Editing = {
@@ -29,10 +31,11 @@ export type Editing = {
   color: string;
 } & TextFormat;
 
-export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+import type { Handle } from "../../features/screenshot/selection";
+export type { Handle };
 
 export type Drag =
-  | { mode: "create"; from: Point }
+  | { mode: "create"; from: Point; selection?: ScreenRect }
   | { mode: "move"; from: Point; origin: ScreenRect }
   | { mode: "resize"; handle: Handle; from: Point; origin: ScreenRect }
   | { mode: "draw" }
@@ -41,9 +44,20 @@ export type Drag =
   | { mode: "node"; index: number; key: string; from: Point; origin: Annotation };
 
 export type EditorState = ReturnType<typeof useScreenshotEditor>;
+export type SelectionSource = "snap" | "drag";
 
 /** 选区最小的边长（CSS 像素）：再小就当没选。 */
 export const MIN_SELECTION = 4;
+
+/** Shared by inline editing and long-image export, including an uncommitted text input. */
+export function applyTextEdit(list:Annotation[],state:Editing):Annotation[]{
+  const text=state.value.trim();
+  if(!text)return state.index===null?list:list.filter((_,index)=>index!==state.index);
+  const item:Extract<Annotation,{kind:"text"}>={kind:"text",at:state.at,text,size:state.size,font:state.font,
+    color:state.color,bold:state.bold,italic:state.italic,underline:state.underline,strike:state.strike,angle:state.angle,
+    w:measureText(text,state.size,state.font,state.bold,state.italic),h:measureHeight(text,state.size)};
+  return state.index===null?[...list,item]:list.map((old,index)=>index===state.index?item:old);
+}
 
 export function useScreenshotEditor() {
   const [tool, setTool] = useState<Tool>("move");
@@ -60,14 +74,21 @@ export function useScreenshotEditor() {
   const [mosaicSize, setMosaicSize] = useState(12);
   const [color, setColor] = useState(COLORS[0]);
   const [rect, setRect] = useState<ScreenRect | null>(null);
-  const [items, setItems] = useState<Annotation[]>([]);
+  const [selectionSource, setSelectionSource] = useState<SelectionSource>("snap");
+  const history = useAnnotationHistory(applyTextEdit);
+  const { items, setItems, editing, setEditing, beginChange, endChange,
+    reset: resetHistory, commitText: commitHistoryText, undo: undoHistory } = history;
   const [draft, setDraft] = useState<Annotation | null>(null);
-  const [editing, setEditing] = useState<Editing | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [hoverIndex, setHoverIndex] = useState(-1);
-  const [magnifier, setMagnifier] = useState<Point | null>(null);
+  /** 冻结时刻光标在覆盖层里的位置：放大镜和候选窗口不等鼠标移动就能显示。 */
+  const [start, setStart] = useState<Point | null>(null);
   /** 正在拖选区/拖控制点：工具栏要藏起来，松手再显示，避免挡住拖拽。 */
-  const [dragging, setDragging] = useState(false);
+  const [dragging, updateDragging] = useState(false);
+  const setDragging = useCallback((value: boolean) => {
+    if (value) beginChange(); else endChange();
+    updateDragging(value);
+  }, [beginChange, endChange]);
 
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const textSelection = useRef<{ start: number; end: number; direction: "forward" | "backward" | "none" } | null>(null);
@@ -88,76 +109,37 @@ export function useScreenshotEditor() {
   };
   const drag = useRef<Drag | null>(null);
   const pendingSnap = useRef<ScreenRect | null>(null);
-  const lastMove = useRef<{ x: number; y: number; time: number } | null>(null);
   const rotateCenter = useRef<Point | null>(null);
   const textResize = useRef<{ from: Point; center: Point; size: number } | null>(null);
   const counters = useRef<Record<NumberStyle, number>>({ arabic: 1, alpha: 1, roman: 1 });
 
-  /** 抓新底图、取消、导出之后都把标注层清干净；工具也回到移动，不记忆上一次选的工具。 */
-  const reset = useCallback(() => {
+  /** 新的冻结帧、取消、导出之后都把标注层清干净；工具也回到移动，不记忆上一次选的工具。 */
+  const reset = useCallback((cursor: Point | null = null) => {
     setTool("move");
     setRect(null);
-    setItems([]);
+    setSelectionSource("snap");
+    resetHistory();
     setDraft(null);
-    setEditing(null);
     setSelected(null);
     setHoverIndex(-1);
-    setMagnifier(null);
+    setStart(cursor);
     setDragging(false);
     counters.current = { arabic: 1, alpha: 1, roman: 1 };
     drag.current = null;
     pendingSnap.current = null;
-    lastMove.current = null;
     textSelection.current = null;
-  }, []);
+  }, [resetHistory, setDragging]);
 
-  const addItems = useCallback((extra: Annotation[]) => setItems((list) => [...list, ...extra]), []);
+  const addItems = useCallback((extra: Annotation[]) => setItems((list) => [...list, ...extra]), [setItems]);
 
   const commitText = useCallback((state: Editing) => {
-    const value = state.value.trim();
-    const size = { w: measureText(value, state.size, state.font, state.bold, state.italic), h: measureHeight(value, state.size) };
-    setItems((list) => {
-      if (state.index !== null) {
-        if (!value) return list.filter((_, index) => index !== state.index);
-        return list.map((item, index) =>
-          index === state.index && item.kind === "text"
-            ? {
-                ...item,
-                text: value,
-                size: state.size,
-                font: state.font,
-                color: state.color,
-                bold: state.bold,
-                italic: state.italic,
-                underline: state.underline,
-                strike: state.strike,
-                angle: state.angle,
-                ...size,
-              }
-            : item,
-        );
-      }
-      if (!value) return list;
-      return [
-        ...list,
-        {
-          kind: "text",
-          color: state.color,
-          size: state.size,
-          font: state.font,
-          at: state.at,
-          text: value,
-          bold: state.bold,
-          italic: state.italic,
-          underline: state.underline,
-          strike: state.strike,
-          angle: state.angle,
-          ...size,
-        },
-      ];
-    });
-    setEditing(null);
-  }, []);
+    commitHistoryText(state);
+  }, [commitHistoryText]);
+
+  const undo = () => {
+    undoHistory(); setDraft(null); setSelected(null); updateDragging(false);
+    drag.current = null; rotateCenter.current = null; textResize.current = null;
+  };
 
   /** 改文字属性：编辑中就改编辑态，否则改选中的那条文字。 */
   const patchText = useCallback(
@@ -176,7 +158,7 @@ export function useScreenshotEditor() {
         }),
       );
     },
-    [editing, selected],
+    [editing, selected, setEditing, setItems],
   );
 
   /** 点已有的文字：带着它当前的样式进入编辑。 */
@@ -254,8 +236,15 @@ export function useScreenshotEditor() {
     setColor,
     rect,
     setRect,
+    selectionSource,
+    setSelectionSource,
     items,
     setItems,
+    clearAnnotations: resetHistory,
+    undo,
+    canUndo: history.canUndo,
+    beginChange,
+    endChange,
     draft,
     setDraft,
     editing,
@@ -264,8 +253,7 @@ export function useScreenshotEditor() {
     setSelected,
     hoverIndex,
     setHoverIndex,
-    magnifier,
-    setMagnifier,
+    start,
     dragging,
     setDragging,
     selectedText,
@@ -279,7 +267,6 @@ export function useScreenshotEditor() {
     rotateCenter,
     drag,
     pendingSnap,
-    lastMove,
     counters,
     reset,
     addItems,

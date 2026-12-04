@@ -51,7 +51,12 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
 }
 
+/* The island's light liquid glass has no dark hairline inside its rim (IslandGlass.css). */
 [data-tone="light"] .island-preview__island--liquidGlass {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.22 + var(--preview-glass) * 0.3)),
+    inset 0 1.5px 0.5px rgba(255, 255, 255, calc(0.3 + var(--preview-glass) * 0.4)),
+    0 10px 24px rgba(0, 0, 0, 0.22);
   text-shadow: 0 0 3px rgba(255, 255, 255, 0.8);
 }
 
@@ -83,8 +88,9 @@
   padding: 0 calc(18 * var(--c));
   border-radius: 0 0 var(--preview-radius-collapsed) var(--preview-radius-collapsed);
   transform: scale(var(--preview-collapsed-scale));
+  font-family: var(--island-font-family);
   font-size: calc(13 * var(--c) * var(--preview-font-scale));
-  font-weight: 600;
+  font-weight: var(--island-text-weight);
 }
 
 /*
@@ -165,8 +171,12 @@
 }
 
 .island-preview--font-pixel .island-preview__island {
-  font-family: "Fusion Pixel", "Microsoft YaHei", sans-serif;
-  font-weight: 400;
+  --font-ui: "Fusion Pixel", "Microsoft YaHei", sans-serif;
+  --island-font-family: var(--font-ui);
+  --island-text-weight: 400;
+  --island-text-weight-secondary: 400;
+  font-family: var(--island-font-family);
+  font-weight: var(--island-text-weight);
   -webkit-font-smoothing: none;
 }
 

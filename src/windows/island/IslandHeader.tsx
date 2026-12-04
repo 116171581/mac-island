@@ -11,9 +11,9 @@ import { useUpdatePending } from "../../features/updater/useUpdatePending";
 import type { MessageSource, OfficeSource } from "../../features/messages/messagePreview";
 import { PLUGIN_PANEL_ICONS } from "../../features/plugins/panel";
 import { useLocale, useTranslation } from "../../i18n";
+import { useWindowDragGesture } from "./useWindowDragGesture";
 import { isPageEnabled, type IslandFeatures } from "./features";
 import type { IslandPage } from "./types";
-import { useWindowDragGesture } from "./useWindowDragGesture";
 import "./IslandHeader.css";
 import "./IslandUpdateDot.css";
 
@@ -44,8 +44,8 @@ type IslandHeaderProps = {
   /** False when minimizing tucks the island to the top edge instead. */
   minimizesToTray: boolean;
   onMinimize: () => void;
-  /** Pressing the header and moving drags the island, like the collapsed bar. */
-  onWindowDragStart: () => void;
+  /** Pressing the header's free space and moving drags the island; unset while it is locked. */
+  onDragHeader?: () => void;
 };
 
 function IslandHeaderAgent({ style, enabled, active, state, statusLabel, onOpen }: {
@@ -123,7 +123,7 @@ export function IslandHeader({
   onResetPosition,
   minimizesToTray,
   onMinimize,
-  onWindowDragStart,
+  onDragHeader,
 }: IslandHeaderProps) {
   const t = useTranslation();
   const { locale } = useLocale();
@@ -146,6 +146,8 @@ export function IslandHeader({
     shelf: t.island.shelf,
     translation: t.translator.title,
     battery: t.island.pageNames.battery,
+    offWorkCountdown: t.island.pageNames.offWorkCountdown,
+    history: t.island.pageNames.history,
   };
   const reorderDots = useCallback(
     (next: PageDot[]) => onPageOrderChange([...next, ...pageOrder.filter((dot) => !next.includes(dot))]),
@@ -155,7 +157,7 @@ export function IslandHeader({
     usePointerReorder(dots, reorderDots, "x", labeled ? "midpoint" : "edge");
   const labelRowProps = usePageButtonLabels(dotsRef, labeled, page);
   const { didDragRef, prepareWindowDrag, handleWindowDragMove, cancelWindowDrag } =
-    useWindowDragGesture(false, onWindowDragStart);
+    useWindowDragGesture(!onDragHeader, () => onDragHeader?.());
 
   const agent = (
     <IslandHeaderAgent
@@ -256,7 +258,7 @@ export function IslandHeader({
             since the plugin list itself is the order. */}
         {(features.pluginPages ?? []).map((info) => {
           const Icon = PLUGIN_PANEL_ICONS[info.icon];
-          const label = info.name[locale];
+          const label = info.name[locale === "zh-CN" ? "zh-CN" : "en"];
           return (
             <button
               key={info.page}
@@ -331,7 +333,7 @@ export function IslandHeader({
         {/* Only once the island has been moved: at its default place the button would do nothing. */}
         {isDetached && (
           <button
-            className="icon-button island-reset-button island-reset-button--available"
+            className="icon-button island-reset-button"
             type="button"
             aria-label={t.island.resetPositionLabel}
             data-tip={t.island.resetPositionLabel}

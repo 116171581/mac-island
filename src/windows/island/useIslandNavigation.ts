@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IslandMode, IslandPage } from "./types";
 import type { PreviewSnapshot } from "./panelPreviewPlan";
+import type { PanelPreviewRequest } from "../settings/panelPreview";
 import { openDetachedClipboardHistory } from "../clipboard/api";
 import { showClipboardHistoryIsland } from "../../features/clipboard/api";
 import { loadLastPage, saveLastPage } from "./lastPage";
 import type { IslandModeReason } from "./diagnosticMode";
 import { useModeDiagnostics } from "./useModeDiagnostics";
 import type { TuckSource } from "./browserTuck";
+import { isIslandHeld } from "./islandHold";
+
+/** The reasons that close the island on their own; a hold (islandHold.ts) ignores them. */
+const AUTO_CLOSE: ReadonlySet<IslandModeReason> = new Set(["focus_lost", "hover_leave", "idle_timer", "peek_timeout"]);
 
 /** Collapsed / expanded / tucked mode and the open page of the island. */
 export function useIslandNavigation() {
   const [mode, setMode] = useState<IslandMode>("collapsed");
   const [isTucked, setIsTucked] = useState(false);
-  const [isPreviewing, setIsPreviewing] = useState(false);
+  const [previewRequest, setPreviewRequest] = useState<PanelPreviewRequest | null>(null);
   // Tucked by the minimize button: hovering only peeks the island out, and it slides
   // back once the cursor leaves. A click (or anything else that reveals it) ends this.
   const [isPeekTuck, setIsPeekTuck] = useState(false);
@@ -43,6 +48,9 @@ export function useIslandNavigation() {
   // Keeps a peek: a panel opened from a peeking island closes, and the island slides
   // back once the cursor leaves (useTuckPeek).
   const collapseIsland = useCallback((reason: IslandModeReason = "click") => {
+    // A hold (Eye Care's break time) outlasts a cursor that leaves or a window that takes the
+    // focus; the user closes the island themselves.
+    if (AUTO_CLOSE.has(reason) && isIslandHeld()) return;
     markMode(reason);
     setMode("collapsed");
     setIsTucked(false);
@@ -158,7 +166,7 @@ export function useIslandNavigation() {
   }, [mode, openClipboardHistory, page, setIslandMode]);
 
   return {
-    isPreviewing, setIsPreviewing, applyPreviewState,
+    isPreviewing: previewRequest !== null, previewMode: previewRequest?.mode ?? null, previewRequest, setPreviewRequest, applyPreviewState,
     mode,
     isTucked,
     isPeeking: isPeekTuck && !isTucked,

@@ -7,6 +7,7 @@ import { PluginIcon } from "../../features/plugins/PluginIcon";
 import { PluginSettingRow } from "../../features/plugins/PluginSettingRow";
 import { runPluginAction, setPluginSetting, type InstalledPlugin } from "../../features/plugins/api";
 import { pluginFailureCode } from "../../features/plugins/errors";
+import { visiblePluginSettings } from "../../features/plugins/pluginSettings";
 import type { NativePluginId } from "../../features/plugins/native/catalog";
 import { pluginsOnPage, type PlacedPlugin, type PluginPageCategory } from "../../features/plugins/placement.ts";
 import { refreshPlugins, usePlugins } from "../../features/plugins/usePlugins";
@@ -21,6 +22,7 @@ import "./PluginSettingsGroup.css";
 export function ExternalPluginGroup({ plugin, external, page }: { plugin: PlacedPlugin; external: InstalledPlugin; page: PluginPageCategory }) {
   const t = useTranslation().settings.plugins;
   const { locale } = useLocale();
+  const pluginLocale = locale === "zh-CN" ? "zh-CN" : "en";
   const { live } = usePlugins();
   const name = usePluginName()(plugin);
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,7 @@ export function ExternalPluginGroup({ plugin, external, page }: { plugin: Placed
   const home = plugin.category === page;
   // A plugin with its own island page offers its actions there.
   const actions = plugin.actionsCategory === page && !manifest.contributes.includes("panel") ? manifest.actions : [];
-  const settings = home ? manifest.settings : [];
+  const settings = home ? visiblePluginSettings(manifest.settings, external.settings) : [];
   // A group that would only repeat the version belongs to the plugin's main page.
   if (!home && actions.length === 0) return null;
   const perform = async (action: () => Promise<unknown>, block: boolean) => {
@@ -51,8 +53,8 @@ export function ExternalPluginGroup({ plugin, external, page }: { plugin: Placed
       key={`${plugin.id}/${setting.key}/${setting.type === "number" ? "number" : JSON.stringify(external.settings[setting.key])}`}
       setting={setting} value={external.settings[setting.key] ?? setting.default} disabled={busy}
       onSave={(value) => { void perform(() => setPluginSetting(plugin.id, setting.key, value), setting.type !== "number"); }} />)}
-    {actions.map((action) => <SettingsRow key={action.id} title={action.label[locale]} control={
-      <SettingsLinkButton disabled={busy} ariaLabel={action.label[locale]}
+    {actions.map((action) => <SettingsRow key={action.id} title={action.label[pluginLocale]} control={
+      <SettingsLinkButton disabled={busy} ariaLabel={action.label[pluginLocale]}
         onClick={() => { void perform(() => runPluginAction(plugin.id, action.id), true); }}>{t.runAction}</SettingsLinkButton>} />)}
     {home && <SettingsRow description={`${manifest.version} · ${t.status[live[plugin.id]?.status ?? "stopped"] ?? ""}`}
       title={<span className="plugin-group__permissions"><ShieldCheck size={14} aria-hidden="true" />{t.permissions}</span>}>

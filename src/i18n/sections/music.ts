@@ -44,7 +44,17 @@ export type MusicText = {
   next: string;
   nextTrack: string;
   progress: string;
-  openSettings: string;
+  systemVolume: string;
+  systemVolumePercent: (percent: number) => string;
+  systemVolumeMute: (percent: number) => string;
+  systemVolumeUnmute: string;
+  systemVolumeUnavailable: string;
+  playModes: Record<"order" | "list" | "track" | "shuffle", string>;
+  playModeLabel: (mode: string) => string;
+  switchToClassic: string;
+  switchToVinyl: string;
+  playModeMenu: string;
+  musicSettings: string;
 };
 
 export const zhCN: MusicText = {
@@ -106,7 +116,17 @@ export const zhCN: MusicText = {
   next: "下一首",
   nextTrack: "下一首",
   progress: "播放进度",
-  openSettings: "歌词设置",
+  systemVolume: "系统音量",
+  systemVolumePercent: (percent) => `系统音量 ${percent}%`,
+  systemVolumeMute: (percent) => `系统音量 ${percent}%（点击静音）`,
+  systemVolumeUnmute: "系统音量：已静音（点击恢复）",
+  systemVolumeUnavailable: "系统音量不可用",
+  playModes: { order: "顺序播放", list: "列表循环", track: "单曲循环", shuffle: "随机播放" },
+  playModeLabel: (mode) => `播放模式：${mode}`,
+  switchToClassic: "切换到经典样式",
+  switchToVinyl: "切换到唱片样式",
+  playModeMenu: "播放模式和设置",
+  musicSettings: "音乐设置",
 };
 
 export const en: MusicText = {
@@ -168,5 +188,15 @@ export const en: MusicText = {
   next: "Next",
   nextTrack: "Next track",
   progress: "Playback progress",
-  openSettings: "Lyrics settings",
+  systemVolume: "System volume",
+  systemVolumePercent: (percent) => `System volume ${percent}%`,
+  systemVolumeMute: (percent) => `System volume ${percent}% (click to mute)`,
+  systemVolumeUnmute: "System volume: muted (click to restore)",
+  systemVolumeUnavailable: "System volume unavailable",
+  playModes: { order: "In order", list: "Repeat all", track: "Repeat one", shuffle: "Shuffle" },
+  playModeLabel: (mode) => `Play mode: ${mode}`,
+  switchToClassic: "Switch to classic style",
+  switchToVinyl: "Switch to vinyl style",
+  playModeMenu: "Play mode and settings",
+  musicSettings: "Music settings",
 };

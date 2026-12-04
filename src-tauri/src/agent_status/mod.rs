@@ -4,6 +4,7 @@ pub(crate) mod approval_hotkeys;
 mod antigravity;
 pub(crate) mod antigravity_quota;
 mod antigravity_quota_cache;
+mod antigravity_quota_windows;
 mod antigravity_transcript;
 mod background_tasks;
 mod claude_hooks;
@@ -52,6 +53,10 @@ mod sqlite_snapshot;
 pub(crate) mod sound_packs;
 #[cfg(test)]
 mod tests;
+// The upstream session-file index; macOS keeps its own scanner in `session_scan.rs`
+// (Claude Desktop sessions included), so the module compiles here without a caller yet.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod session_files;
 mod session_scan;
 mod sessions;
 mod title;
@@ -143,8 +148,8 @@ fn read_agent_status(app: AppHandle) -> Result<AgentStatusSnapshot, String> {
         .path()
         .app_data_dir()
         .map_err(|error| format!("Failed to resolve app data directory: {error}"))?;
-    fs::create_dir_all(&app_dir)
-        .map_err(|error| format!("Failed to create app data directory: {error}"))?;
+    // Read five times a second, so no folder is created here: a missing one reads as no status,
+    // and the writers create it.
 
     let status_path = app_dir.join(AGENT_STATUS_FILE_NAME);
     let status_path_display = status_path.to_string_lossy().to_string();

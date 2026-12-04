@@ -1,0 +1,43 @@
+.screenshot-magnifier {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 128px;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.screenshot-magnifier[hidden] { display: none; }
+
+.screenshot-magnifier-zoom { position: relative; }
+.screenshot-magnifier-zoom canvas {
+  display: block;
+  width: 128px;
+  height: 96px;
+  image-rendering: pixelated;
+}
+
+.screenshot-magnifier-zoom::before,
+.screenshot-magnifier-zoom::after {
+  content: "";
+  position: absolute;
+  background: var(--screenshot-accent);
+}
+
+.screenshot-magnifier-zoom::before { inset: 0 auto 0 calc(50% - 0.5px); width: 1px; }
+.screenshot-magnifier-zoom::after { inset: calc(50% - 0.5px) 0 auto; height: 1px; }
+
+.screenshot-magnifier-info {
+  display: grid;
+  gap: 2px;
+  padding: 5px 6px;
+  font: 11px/1.35 "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.screenshot-magnifier-row { display: flex; justify-content: space-between; gap: 2px; color: #666; }
+.screenshot-magnifier-row strong { font-weight: 400; color: #191919; text-align: right; white-space: nowrap; }
+.screenshot-magnifier-color strong { font-size: 10px; letter-spacing: -0.1px; align-self: center; }
+.screenshot-magnifier-hint { color: #888; overflow-wrap: anywhere; }

@@ -2,8 +2,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-/** 覆盖层被叫醒时 Rust 发出的事件名（与 screenshot/window.rs 的 ARM_EVENT 一致）。 */
+/** 冻结帧就绪时 Rust 发出的事件名（与 screenshot/window.rs 的 ARM_EVENT 一致）。 */
 const ARM_EVENT = "screenshot-arm";
+/** 截图期间原生 Esc 热键转发（screenshot/window.rs 的 ESCAPE_EVENT）。 */
+const ESCAPE_EVENT = "screenshot-escape";
+
+/** 对应 screenshot/frame.rs 的 ArmPayload：冻结的显示器（物理像素）与当时的窗口矩形。 */
+export type ArmPayload = {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 覆盖层定位到这块显示器后的 DPI 缩放。 */
+  scale: number;
+  /** 冻结时刻光标的屏幕物理坐标。 */
+  cursor: [number, number];
+  /** 可见窗口 `[左, 上, 右, 下]`，最上层在前。 */
+  windows: [number, number, number, number][];
+};
 
 /** Matches screenshot/runtime.rs CaptureMode and CaptureCapabilities (protocol v1). */
 export type CaptureMode = "screenshot" | "scroll" | "recording";
@@ -13,8 +30,8 @@ export const screenshotOcrInstalled = () => invoke<boolean>("screenshot_ocr_inst
 export const installScreenshotOcr = () => invoke<void>("install_screenshot_ocr");
 export const startCaptureTask = (mode: CaptureMode) => invoke<void>("screenshot_start_task", { mode });
 export const configureScreenshotPlugin = (enabled: boolean, shortcut: string) => invoke<string>("configure_screenshot_plugin", { enabled, shortcut });
-/** Resolves the initial capture only after the cold-created page has installed its listener. */
-export const screenshotReady = () => invoke<boolean>("screenshot_ready");
+/** 页面加载完成的握手；返回加载期间到达的那次截图。 */
+export const screenshotReady = () => invoke<ArmPayload | null>("screenshot_ready");
 
 /** 屏幕像素矩形，和 Rust 侧的 `(x, y, x + width, y + height)` 对应。 */
 export type ScreenRect = {
@@ -23,20 +40,6 @@ export type ScreenRect = {
   width: number;
   height: number;
 };
-
-/**
- * 抓取一个屏幕区域，返回 PNG 字节。
- * Rust 用 `ipc::Response` 回二进制，前端拿到的是 `ArrayBuffer`。
- */
-export async function captureScreenshot(rect: ScreenRect): Promise<Uint8Array> {
-  const buffer = await invoke<ArrayBuffer>("screenshot_capture", {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  });
-  return new Uint8Array(buffer);
-}
 
 /** 打开覆盖层（设置页的「立即截图」也用它）。 */
 export async function openScreenshotOverlay(): Promise<void> {
@@ -51,24 +54,13 @@ export async function setScreenshotShortcut(shortcut: string): Promise<string> {
 /** 原始像素帧：省掉 PNG 解码，前端直接构造 ImageData。 */
 export type RawFrame = { width: number; height: number; data: Uint8ClampedArray };
 
-/** 抓取一个屏幕区域，返回原始 RGBA 像素（`[宽][高][像素...]`）。 */
-export async function captureScreenRaw(rect: ScreenRect): Promise<RawFrame> {
-  const buffer = await invoke<ArrayBuffer>("screenshot_raw", {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  });
+/** 取走冻结帧（`[宽][高][RGBA...]`），每一帧只能取一次。 */
+export async function screenshotFrame(id: number): Promise<RawFrame> {
+  const buffer = await invoke<ArrayBuffer>("screenshot_frame", { id });
   const view = new DataView(buffer);
   const width = view.getUint32(0, true);
   const height = view.getUint32(4, true);
   return { width, height, data: new Uint8ClampedArray(buffer, 8) };
-}
-
-/** 覆盖层窗口在屏幕上的物理矩形（x, y, width, height），用来先抓全屏底图。 */
-export async function screenshotWindowRect(): Promise<{ x: number; y: number; width: number; height: number }> {
-  const [x, y, width, height] = await invoke<[number, number, number, number]>("screenshot_window_rect");
-  return { x, y, width, height };
 }
 
 /** 把标注合成后的 PNG（base64，不含 data: 前缀）放进剪贴板。 */
@@ -82,13 +74,13 @@ export async function saveScreenshotPng(pngBase64: string): Promise<string> {
 }
 
 /** 写到用户在保存弹窗里指定的路径。 */
-export async function saveScreenshotPngTo(pngBase64: string, path: string): Promise<string> {
-  return invoke<string>("screenshot_save_png_to", { pngBase64, path });
+export async function saveScreenshotPngTo(pngBase64: string, path: string, quality?: number): Promise<string> {
+  return invoke<string>("screenshot_save_png_to", { pngBase64, path, quality });
 }
 
-/** 把截图钉到桌面，返回贴图窗口 label。origin 是框选区在屏幕上的逻辑坐标（CSS 像素）。 */
-export async function pinScreenshotPng(pngBase64: string, origin?: { x: number; y: number }, translation = false, recognition = false): Promise<string> {
-  return invoke<string>("screenshot_pin_image", { pngBase64, translation, recognition, origin: origin ? { x: origin.x, y: origin.y } : null });
+/** 把截图钉到桌面（或打开提取文字结果窗口），返回窗口 label。origin 是框选区在屏幕上的逻辑坐标（CSS 像素）。 */
+export async function pinScreenshotPng(pngBase64: string, origin?: { x: number; y: number }, recognition = false): Promise<string> {
+  return invoke<string>("screenshot_pin_image", { pngBase64, recognition, origin: origin ? { x: origin.x, y: origin.y } : null });
 }
 
 /** Rich text is escaped and formatted by the OCR document model before copying. */
@@ -158,24 +150,9 @@ export async function pinOcrLines(label: string): Promise<{ text: string; x: num
   return rows.map(([text, x, y, width, height]) => ({ text, x, y, width, height }));
 }
 
-/** 抓取同一区域并直接放进剪贴板（Rust 侧完成，不传图片数据）。 */
-export async function copyScreenshot(rect: ScreenRect): Promise<void> {
-  await invoke("screenshot_copy", {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  });
-}
-
 /** 识别 PNG 里的文字（系统自带 OCR，离线）。 */
 export async function ocrScreenshotPng(pngBase64: string): Promise<string> {
   return invoke<string>("screenshot_ocr", { pngBase64 });
-}
-/** 当前可见窗口的矩形（屏幕物理像素，最上层在前），用于鼠标吸附。 */
-export async function screenshotWindows(): Promise<ScreenRect[]> {
-  const list = await invoke<[number, number, number, number][]>("screenshot_windows");
-  return list.map(([left, top, right, bottom]) => ({ x: left, y: top, width: right - left, height: bottom - top }));
 }
 /** 系统已安装的字体族（按名称排序）。 */
 export async function screenshotFonts(): Promise<string[]> {
@@ -187,21 +164,26 @@ export async function ocrScreenshotLines(pngBase64: string): Promise<{ text: str
   return rows.map(([text, x, y, width, height]) => ({ text, x, y, width, height }));
 }
 
-/** 订阅「覆盖层被叫醒」事件，返回取消订阅函数。 */
-export async function onScreenshotArm(handler: () => void): Promise<() => void> {
-  return listen(ARM_EVENT, () => handler());
+/** 订阅「冻结帧就绪」事件，返回取消订阅函数。 */
+export async function onScreenshotArm(handler: (payload: ArmPayload) => void): Promise<() => void> {
+  return listen<ArmPayload>(ARM_EVENT, (event) => handler(event.payload));
 }
 
-/** 底图抓完之后把覆盖层显示出来并抢到前台。 */
-export async function activateScreenshot(): Promise<void> {
-  await invoke("screenshot_activate");
+/** 订阅原生 Esc（WebView 没有键盘焦点时也能收到）。 */
+export async function onScreenshotEscape(handler: (id?: number) => void): Promise<() => void> {
+  return listen<number>(ESCAPE_EVENT, (event) => handler(event.payload));
+}
+
+/** 冻结帧画好之后把覆盖层显示出来并抢到前台。 */
+export async function activateScreenshot(id?: number): Promise<void> {
+  await invoke("screenshot_activate", { id });
 }
 
 /** 关闭覆盖层，并清掉 Rust 侧记住的选区与快捷键状态。 */
-export async function dismissScreenshot(): Promise<void> {
-  await invoke("screenshot_dismiss");
+export async function dismissScreenshot(id?: number): Promise<void> {
+  await invoke("screenshot_dismiss", { id });
 }
-/** Open an image/text comparison using the current pinned image. */
-export function translatePinnedImage(): Promise<string> {
-  return invoke<string>("screenshot_pin_translate");
+
+export async function failScreenshot(id: number, title: string, message: string): Promise<void> {
+  await invoke("screenshot_failed", { id, title, message });
 }

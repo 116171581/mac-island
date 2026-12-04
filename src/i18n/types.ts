@@ -15,11 +15,12 @@ import type { ClipboardText } from "./sections/clipboard";
 import type { FileShelfText } from "./sections/fileShelf";
 import type { DeviceBatteryText } from "./sections/deviceBattery";
 import type { EyeCareText } from "./sections/eyeCare";
+import type { OffWorkCountdownText } from "./sections/offWorkCountdown";
 import type { PluginPanelText } from "./sections/pluginPanel";
 import type { SettingsText } from "./sections/settings/index";
 import type { ScreenshotText } from "./sections/screenshot";
 
-export type LocaleCode = "zh-CN" | "en";
+export type LocaleCode = "zh-CN" | "en" | "es" | "ja" | "ko";
 
 export type Translations = {
   /** Native language name shown in the locale picker. */
@@ -56,6 +57,8 @@ export type Translations = {
 
   eyeCare: EyeCareText;
   deviceBattery: DeviceBatteryText;
+  /** The off-work countdown plugin's panel, collapsed readout and settings. */
+  offWorkCountdown: OffWorkCountdownText;
 
   /** 截图覆盖层：工具、属性面板与出错提示。 */
   screenshot: ScreenshotText;

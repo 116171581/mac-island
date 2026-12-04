@@ -18,21 +18,23 @@ fn state(mode: IslandMode, scale: f64, expanded_height: f64) -> IslandWindowStat
 }
 
 #[test]
-fn window_drag_requires_an_unlocked_island_that_is_not_tucked() {
+fn window_drag_requires_an_unlocked_island_and_an_allowed_expanded_gesture() {
     let mut island = IslandWindowState::default();
-    assert!(island.can_start_drag());
+    assert!(island.can_start_drag(false));
     island.position_locked = true;
-    assert!(!island.can_start_drag());
-    island.position_locked = false;
+    assert!(!island.can_start_drag(false));
     island.mode = IslandMode::Expanded;
-    assert!(island.can_start_drag(), "the open panel drags by its header");
+    assert!(!island.can_start_drag(true));
+    island.position_locked = false;
+    assert!(!island.can_start_drag(false));
+    assert!(island.can_start_drag(true), "Command + drag moves the open panel");
     island.mode = IslandMode::Collapsed;
-    assert!(island.can_start_drag());
+    assert!(island.can_start_drag(false));
     island.is_tucked = true;
-    assert!(!island.can_start_drag());
+    assert!(!island.can_start_drag(false));
     island.is_tucked = false;
     island.is_dragging = true;
-    assert!(!island.can_start_drag());
+    assert!(!island.can_start_drag(false));
 }
 
 #[test]

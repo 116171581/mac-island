@@ -3,8 +3,8 @@
   flex: none;
   align-items: center;
   gap: 1.5px;
-  font-size: calc(11px * var(--island-font-scale, 1));
-  font-weight: 600;
+  font-size: var(--island-text-size-secondary);
+  font-weight: var(--island-text-weight-secondary);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
@@ -24,8 +24,6 @@
 
 .battery-readout[data-style="badge"] {
   color: var(--battery-badge-ink);
-  font-family: var(--font-system);
-  font-weight: 700;
   --battery-outline: var(--battery-badge-rim);
   --battery-charge: var(--battery-badge-fill, var(--battery-badge-neutral));
   --battery-badge-surface: var(--battery-badge-state-track, var(--battery-badge-track));
@@ -47,7 +45,7 @@
   --battery-badge-fill: var(--battery-badge-charging);
 }
 
-/* A fixed width (slotWidth.ts): 100%, 2:10 and a charging 99% all fit, so no reading moves its neighbours. */
+/* A fixed width: 100%, 2:10 and a charging 99% all fit, so no reading moves its neighbours. */
 .battery-readout__body {
   position: relative;
   display: grid;
@@ -91,7 +89,11 @@
 }
 
 .battery-readout__value[data-compact] {
-  font-size: 0.88em;
+  /* A charging estimate of 10 hours or more ("99:59", "10:05") is five characters. macOS's
+     tabular digits are ~8% wider than Segoe UI's, so 0.88em left the reading touching the
+     fixed 38px box's border there (measured 34.06px of ink in a 34.19px box at a 90% island
+     font); 0.8em keeps clear of it on both platforms without making the reading look small. */
+  font-size: 0.8em;
 }
 
 .battery-readout[data-style="badge"] .battery-readout__bolt {

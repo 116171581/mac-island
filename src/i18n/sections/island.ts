@@ -2,6 +2,7 @@ export type IslandText = {
   appName: string;
   focusing: (taskTitle: string) => string;
   pendingTodos: (count: number) => string;
+  allTodosDone: string;
   agentSession: (provider: string, title: string) => string;
   openMusic: string;
   collapse: string;
@@ -19,7 +20,7 @@ export type IslandText = {
   clipboardHistory: string;
   shelf: string;
   /** Short page names in the tips above the header dots. */
-  pageNames: { todo: string; music: string; clipboard: string; shelf: string; translation: string; battery: string };
+  pageNames: { todo: string; music: string; clipboard: string; shelf: string; translation: string; battery: string; offWorkCountdown: string; history: string };
   agentPage: string;
   /** The collapsed island's accessible name while it shows the lyric line. */
   collapsedLyricsLabel: string;
@@ -32,6 +33,7 @@ export const zhCN: IslandText = {
   appName: "fly-island",
   focusing: (taskTitle) => `正在专注：${taskTitle}`,
   pendingTodos: (count) => `剩余${count}个待办`,
+  allTodosDone: "所有待办都已完成",
   agentSession: (provider, title) => `${provider} 正在处理：${title}`,
   openMusic: "打开音乐控制",
   collapse: "收起",
@@ -47,7 +49,7 @@ export const zhCN: IslandText = {
   music: "Music",
   clipboardHistory: "剪贴板历史",
   shelf: "文件中转",
-  pageNames: { todo: "待办", music: "音乐", clipboard: "剪贴板", shelf: "文件中转", translation: "翻译", battery: "电池" },
+  pageNames: { todo: "待办", music: "音乐", clipboard: "剪贴板", shelf: "文件中转", translation: "翻译", battery: "笔记本电池", offWorkCountdown: "下班倒计时", history: "通知历史" },
   agentPage: "AI Agent",
   collapsedLyricsLabel: "歌词",
   calendar: "日历",
@@ -59,6 +61,7 @@ export const en: IslandText = {
   appName: "fly-island",
   focusing: (taskTitle) => `Focusing: ${taskTitle}`,
   pendingTodos: (count) => (count === 1 ? "1 todo left" : `${count} todos left`),
+  allTodosDone: "All todos complete",
   agentSession: (provider, title) => `${provider} is working on: ${title}`,
   openMusic: "Open music controls",
   collapse: "Collapse",
@@ -74,7 +77,7 @@ export const en: IslandText = {
   music: "Music",
   clipboardHistory: "Clipboard history",
   shelf: "File shelf",
-  pageNames: { todo: "Todo", music: "Music", clipboard: "Clipboard", shelf: "File shelf", translation: "Translate", battery: "Battery" },
+  pageNames: { todo: "Todo", music: "Music", clipboard: "Clipboard", shelf: "File shelf", translation: "Translate", battery: "Laptop battery", offWorkCountdown: "Countdown", history: "History" },
   agentPage: "AI Agent",
   collapsedLyricsLabel: "Lyrics",
   calendar: "Calendar",

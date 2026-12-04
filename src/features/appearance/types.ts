@@ -1,5 +1,6 @@
 import type { BatteryPreferences } from "../battery/preferences";
 import type { TodoPendingDisplay } from "./idleText.ts";
+import type { TodoIconSettings } from "../todos";
 export type TranslationTarget = "window" | "island";
 
 /**
@@ -12,6 +13,8 @@ export type Material = "classic" | "liquidGlass" | "frostedGlass";
 export type ColorScheme = "dark" | "light" | "system";
 export type IslandFont = "system" | "pixel" | "local";
 export type PageButtonStyle = "capsule" | "icon" | "iconLabel";
+/** Expanded music page layout: the default compact cover view, or a spinning vinyl record. */
+export type MusicPageStyle = "classic" | "vinyl";
 /** Shape of the island's corners: CSS `corner-shape: squircle`, or a circular arc. */
 export type IslandCornerShape = "squircle" | "round";
 /** Notch: flush with the top edge (the original look). Capsule: a floating pill below it (islandShape.ts). */
@@ -54,9 +57,9 @@ export type CollapsedItem = "agent" | "lyrics" | "todo" | "centeredClock";
  * the new-mail badge, files on the shelf, the music waveform, running Agent sessions (or the tuck
  * dot). Icons before the text sit on its left.
  */
-export type CollapsedSlot = "pulse" | "text" | "mail" | "shelf" | "music" | "agents" | "clock" | "weather" | "battery";
+export type CollapsedSlot = "pulse" | "todoIcon" | "text" | "centeredClock" | "mail" | "shelf" | "music" | "agents" | "clock" | "weather" | "battery" | "offWorkCountdown";
 /** The page dots in the expanded island's header, which the user can drag into any order. */
-export type PageDot = "todo" | "music" | "clipboard" | "shelf" | "translation" | "battery";
+export type PageDot = "todo" | "music" | "clipboard" | "shelf" | "translation" | "battery" | "offWorkCountdown" | "history";
 
 export type IslandSettings = BatteryPreferences & {
   topEdgeLayoutVersion: 1;
@@ -76,6 +79,8 @@ export type IslandSettings = BatteryPreferences & {
   collapsedAutoWidth: boolean;
   collapsedAutoWidthMin: number;
   collapsedAutoWidthMax: number;
+  /** Preferred width of the collapsed island while showing lyrics in adaptive mode. */
+  collapsedLyricsWidth: number | null;
   collapsedWidth: number;
   collapsedHeight: number;
   /** Space (px) between the collapsed island's sides and its first and last items. */
@@ -84,6 +89,7 @@ export type IslandSettings = BatteryPreferences & {
   marginY: number;
   /** Prevent moving the island by dragging; explicit position reset still works. */
   positionLocked: boolean;
+  expandedCtrlDrag: boolean;
   islandMonitor: IslandMonitor;
   /** Bottom corner radius (px) of the expanded island; its detached and inner panel radii follow it. */
   islandCornerRadius: number;
@@ -150,6 +156,11 @@ export type IslandSettings = BatteryPreferences & {
   showTitle: boolean;
   showCollapsedText: boolean;
   showIdleTodoCount: boolean;
+  todoIconStyle: TodoIconSettings["style"];
+  /** The custom SVG in use when `todoIconStyle` is "custom"; always one of `customTodoIconSvgs`. */
+  customTodoIconSvg: string;
+  /** Every uploaded custom SVG, newest first. */
+  customTodoIconSvgs: string[];
   /** Custom text for the idle collapsed island; empty keeps "fly-island" (idleText.ts). */
   idleText: string;
   /** What shows when todos are pending but none is started. */
@@ -179,6 +190,7 @@ export type IslandSettings = BatteryPreferences & {
   /** Starting a todo timer can also ask for a reminder before it ends; optionally with a sound. */
   todoTimerReminder: boolean;
   todoTimerReminderSound: boolean;
+  scheduledTodoReminders: boolean;
   autoTuck: boolean;
   /** Only the minus button or a right click tucks the island: no automatic tucking of any kind. */
   neverAutoTuck: boolean;
@@ -188,6 +200,8 @@ export type IslandSettings = BatteryPreferences & {
   browserAutoTuckDelaySeconds: number;
   /** While a browser is foregrounded, click the tucked island to open it instead of hovering. */
   browserAutoTuckClickToOpen: boolean;
+  /** When expanded over a foreground browser, tuck again as soon as the pointer leaves. */
+  browserAutoTuckCollapseOnLeave: boolean;
   tuckStyle: TuckStyle;
   /** Px of the island left on screen by the "edge" tuck (TUCK_EDGE_HEIGHT). */
   tuckEdgeHeight: number;
@@ -219,6 +233,8 @@ export type IslandSettings = BatteryPreferences & {
    */
   todoEnabled: boolean;
   musicEnabled: boolean;
+  musicWaveformPlayingOnly: boolean;
+  musicPageStyle: MusicPageStyle;
   agentStatusEnabled: boolean;
   shelfEnabled: boolean;
   /** Off hides the island's translate button and releases the global translation shortcut. */
@@ -245,8 +261,15 @@ export type IslandSettings = BatteryPreferences & {
   lyricsChinese: boolean;
   /** Fill word-timed lyrics as they are sung, in both island states. */
   lyricWordFill: boolean;
+  /** Scroll collapsed lyric lines that overflow the lyric slot. */
+  lyricMarquee: boolean;
+  /** Show a translated second lyric line on the collapsed island when available. */
+  collapsedAdditionalLyrics: boolean;
   /** With online lyrics, also ask Apple Music for its own word-timed lyrics. */
   lyricsAppleMusic: boolean;
+  /** The port of LX Music's local open-api, asked when that player is the media source. */
+  lyricsLxEnabled: boolean;
+  lyricsLxPort: number;
   /** Lyrics shown this many ms later (positive) or earlier than the position Windows reports. */
   lyricsOffsetMs: number;
   mailEnabled: boolean;
@@ -268,8 +291,7 @@ export type IslandSettings = BatteryPreferences & {
   gameDoNotDisturb: boolean;
   /** While a full-screen app is in front, the island tucks to the top edge and comes back after. */
   gameAutoTuck: boolean;
-  /** Ctrl + mouse wheel over the expanded island switches its page. */
-  ctrlWheelPages: boolean;
+  headerWheelPages: boolean;
   /** Clipboard: rows visible in the island before scrolling (3–8). */
   clipboardVisibleRows: number;
   /** Show an entry's full content when the pointer rests over it. */

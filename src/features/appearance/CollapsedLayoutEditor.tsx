@@ -2,12 +2,15 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties, type
 import { AudioLines, Inbox, Mail } from "lucide-react";
 import { SettingsGroup } from "../../components/settings/SettingsGroup";
 import { SettingsLinkButton } from "../../components/settings/SettingsLinkButton";
+import { SettingsToggleRow } from "../../components/settings/SettingsToggleRow";
 import { useTranslation } from "../../i18n";
 import { moveItem } from "../../utils/order.ts";
 import { WeatherIcon, useClockWeather } from "../weather";
 import { BatteryReadout } from "../battery/BatteryReadout";
 import { useCenteredClock } from "../centered-clock";
-import { useNativePlugins } from "../plugins";
+import { useNativePluginStates } from "../plugins";
+import { useWorkCountdownSettings } from "../off-work-countdown";
+import { TodoNotebookIcon } from "../todos/icons";
 import { placeCollapsedLayout, visibleCollapsedSlots } from "./collapsedLayout";
 import { COLLAPSED_SLOTS } from "./settingsLimits";
 import type { CollapsedSlot, IslandSettings } from "./types";
@@ -26,12 +29,13 @@ const BATTERY_SAMPLE = { percent: 72, state: "onBattery", low: false } as const;
 function slotsOn(settings: IslandSettings): Record<CollapsedSlot, boolean> {
   return {
     pulse: true,
+    todoIcon: settings.todoEnabled,
     text: true,
     mail: settings.mailEnabled,
     shelf: settings.shelfEnabled && settings.shelfShowCount,
     music: settings.musicEnabled,
     agents: true, clock: false, weather: false,
-    battery: true,
+    battery: true, centeredClock: false, offWorkCountdown: false,
   };
 }
 
@@ -52,16 +56,19 @@ export function CollapsedLayoutEditor({
   settings: IslandSettings;
   onSettingsChange: (settings: IslandSettings) => void;
 }) {
-  const text = useTranslation().settings.appearance.collapsedIsland.layout;
+  const { appearance, lyrics } = useTranslation().settings;
+  const text = appearance.collapsedIsland.layout;
   const preview = islandPreviewStyle(settings, useResolvedScheme(settings.colorScheme));
   const clockWeather = useClockWeather();
   const centeredClock = useCenteredClock();
   const centeredClockActive = centeredClock.installed && (centeredClock.settings.showTime || centeredClock.settings.showDate);
-  const batteryInstalled = useNativePlugins().battery;
+  const { installed, enabled } = useNativePluginStates();
+  const offWork = useWorkCountdownSettings();
   // Plugin slots exist once their plugin is installed; until then they keep their saved places.
   const absent = useMemo<readonly CollapsedSlot[]>(
-    () => [...(clockWeather.installed ? [] : CLOCK_WEATHER_SLOTS), ...(batteryInstalled ? [] : ["battery" as const]), ...(clockWeather.installed && centeredClockActive ? ["clock" as const] : [])],
-    [batteryInstalled, centeredClockActive, clockWeather.installed],
+    () => [...(installed.clockWeather ? [] : CLOCK_WEATHER_SLOTS), ...(installed.battery ? [] : ["battery" as const]),
+      ...(installed.centeredClock ? [] : ["centeredClock" as const]), ...(installed.offWorkCountdown ? [] : ["offWorkCountdown" as const])],
+    [installed],
   );
   const arrangement = useMemo<SlotArrangement>(() => ({
     shown: visibleCollapsedSlots(settings.collapsedLayout, settings.collapsedHidden).filter((slot) => !absent.includes(slot)),
@@ -74,8 +81,9 @@ export function CollapsedLayoutEditor({
   }), [absent, onSettingsChange, settings]);
   const drag = useCollapsedSlotDrag(arrangement, apply);
   const { shown, hidden } = drag.current;
-  const on = { ...slotsOn(settings), clock: clockWeather.settings.showClock && !centeredClockActive,
-    weather: clockWeather.settings.showWeather && clockWeather.settings.location !== null };
+  const on = { ...slotsOn(settings), clock: enabled.clockWeather && clockWeather.settings.showClock && (!centeredClockActive || hidden.includes("centeredClock")),
+    weather: enabled.clockWeather && clockWeather.settings.showWeather && clockWeather.settings.location !== null,
+    battery: enabled.battery, centeredClock: centeredClockActive, offWorkCountdown: enabled.offWorkCountdown && offWork.settings.showCountdown };
   const isDefault = settings.collapsedLayout.join() === COLLAPSED_SLOTS.join() && settings.collapsedHidden.length === 0;
 
   // A slot moved with the keys between the island and the box is a new button: keep it focused.
@@ -108,6 +116,7 @@ export function CollapsedLayoutEditor({
 
   const content: Record<CollapsedSlot, ReactNode> = {
     pulse: <span className="collapsed-layout__pulse" />,
+    todoIcon: <TodoNotebookIcon settings={{ style: settings.todoIconStyle, svg: settings.customTodoIconSvg }} count={3} />,
     text: text.textSample,
     mail: <Mail size={15} strokeWidth={1.6} absoluteStrokeWidth />,
     shelf: <><Inbox size={13} strokeWidth={1.6} absoluteStrokeWidth />2</>,
@@ -116,6 +125,8 @@ export function CollapsedLayoutEditor({
     clock: "12:34",
     weather: <><WeatherIcon code={2} />23°</>,
     battery: <BatteryReadout level={BATTERY_SAMPLE} value="72%" readoutStyle={settings.batteryReadoutStyle} />,
+    centeredClock: "12:34",
+    offWorkCountdown: "01:23:45",
   };
   const slotClass = (slot: CollapsedSlot) => [
     "collapsed-layout__slot",
@@ -162,6 +173,9 @@ export function CollapsedLayoutEditor({
           </div>
         )}
       </div>
+      <SettingsToggleRow title={lyrics.collapsedAdditional} description={lyrics.collapsedAdditionalHint}
+        checked={settings.collapsedAdditionalLyrics}
+        onChange={(collapsedAdditionalLyrics) => onSettingsChange({ ...settings, collapsedAdditionalLyrics })} />
       {children}
     </SettingsGroup>
   );

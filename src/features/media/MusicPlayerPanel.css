@@ -235,17 +235,56 @@
 
 /* --- Transport -------------------------------------------------------------------------- */
 
+/*
+ * The progress bar and transport sit lower than the page's padding would put them (user,
+ * 2026-12-03: the bar crowded the lyrics while the bottom stayed empty): the transport takes 8px
+ * of the island's bottom padding, and the bar keeps 4px more room above it.
+ */
+.music-player > .music-progress {
+  margin-top: 4px;
+}
+
 .music-player__controls {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 28px;
+  min-height: 48px;
   flex: 0 0 auto;
+  margin-bottom: -8px;
+}
+
+.music-transport {
+  --music-control-size: 40px;
+  --music-control-gap: 16px;
+  display: grid;
+  grid-template-columns: 1fr auto auto auto 1fr;
+  align-items: center;
+  gap: var(--music-control-gap);
+}
+
+.music-transport__start {
+  display: flex;
+  justify-content: end;
+  gap: var(--music-control-gap);
+}
+
+.music-transport__end {
+  display: flex;
+  justify-self: start;
+}
+
+@container (max-width: 400px) {
+  .music-transport {
+    --music-control-size: 34px;
+    --music-control-gap: 4px;
+  }
 }
 
 /* Plain glyphs, the play button larger: weight from size, not from discs around them. */
 .music-control-button {
-  width: 40px;
+  width: var(--music-control-size, 40px);
   height: 40px;
   display: inline-grid;
   place-items: center;

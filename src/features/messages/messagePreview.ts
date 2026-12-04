@@ -68,3 +68,7 @@ export function mailBadgeCount(count: number): string {
 export function messageIdentity(preview: MessagePreview): string {
   return `${preview.source}:${preview.wechatMessageId ?? preview.telegramId ?? ""}:${preview.receivedAt}`;
 }
+
+export function messagePanelHeight(source: MessageSource, readingMail = false) {
+  return source === "qqMail" && readingMail ? 450 : 350;
+}

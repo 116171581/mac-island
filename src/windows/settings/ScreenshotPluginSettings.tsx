@@ -22,6 +22,7 @@ import { IS_WINDOWS } from "../../features/platform.ts";
 import "../../features/clipboard/ClipboardSettingsSection.css";
 import "./ScreenshotPluginSettings.css";
 import { ScreenshotOcrResourcesRow } from "../../features/screenshot/ScreenshotOcrResourcesRow";
+import { ScreenshotActionShortcuts } from "./ScreenshotActionShortcuts";
 
 export type ScreenshotShortcutIssue = { shortcut: string; reason: string };
 export function ScreenshotPluginSettings({ settings, onBack, issue: suppliedIssue, onIssueResolved = () => {} }: {
@@ -55,6 +56,7 @@ export function ScreenshotPluginSettings({ settings, onBack, issue: suppliedIssu
   const save = (patch: Partial<ScreenshotSettings>) => { if (!updateScreenshotSettings(patch)) throw new Error(t.saveFailed); };
   const apply = (patch: Partial<ScreenshotSettings>) => void perform(async () => {
     const next = { ...config, ...patch };
+    if (next.shortcutEnabled && Object.values(next.actions).includes(next.shortcut)) throw new Error(t.actionsConflict);
     const taken = next.shortcutEnabled ? findShortcutOwner(next.shortcut, owners, "screenshot") : null;
     if (taken) throw new Error(all.settings.shortcuts.taken(next.shortcut, taken));
     await configureScreenshotPlugin(enabled.screenshot || Boolean(issue), next.shortcutEnabled ? next.shortcut : "");
@@ -108,6 +110,7 @@ export function ScreenshotPluginSettings({ settings, onBack, issue: suppliedIssu
         </div>
       </div></div>
     </SettingsGroup>
+    <ScreenshotActionShortcuts onError={setError} />
     <SettingsGroup title={t.tools}>
       {/* macOS 用系统的 Vision 识别，不需要 Windows 上那份可选的识别模型包。 */}
       {IS_WINDOWS && <ScreenshotOcrResourcesRow />}
@@ -115,7 +118,9 @@ export function ScreenshotPluginSettings({ settings, onBack, issue: suppliedIssu
         title={[t.magnifier, t.snapping, t.hints][index]} checked={config[key]} onChange={(value) => { try { save({ [key]: value }); setError(""); } catch (cause) { setError(String(cause)); } }} />)}
     </SettingsGroup>
     <SettingsGroup title={t.extensions}>
-      <SettingsToggleRow title={t.longCapture} description={t.developing} checked={false} disabled onChange={() => {}} />
+      {/* 长截图靠 Win32 的窗口开洞与滚轮钩子，macOS 上还没有对应实现，先不显示入口。 */}
+      {IS_WINDOWS && <SettingsToggleRow title={t.longCapture} description={all.screenshot.scroll.ready} checked={config.scrollEnabled}
+        onChange={(scrollEnabled) => { try { save({ scrollEnabled }); setError(""); } catch (cause) { setError(String(cause)); } }} />}
       <SettingsToggleRow title={t.recording} description={t.developing} checked={false} disabled onChange={() => {}} />
     </SettingsGroup>
   </section>;

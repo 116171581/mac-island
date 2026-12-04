@@ -48,6 +48,16 @@ pub(crate) struct AudioLevel {
     pub(super) updated_at: i64,
 }
 
+/// What a play-mode change could not apply (the requested field had no effect), in the shape
+/// the music page reads. Field names follow `media_set_play_mode`, which the Windows build
+/// implements over SMTC and macOS over MediaRemote's advance commands.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlayModeRejections {
+    pub(super) shuffle_rejected: bool,
+    pub(super) repeat_rejected: bool,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum MediaCommand {
     PlayPause,

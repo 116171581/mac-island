@@ -525,3 +525,21 @@ pub(crate) fn displays() -> Vec<RECT> {
         .map(|(_, bounds)| RECT { left: bounds.left(), top: bounds.top(), right: bounds.right(), bottom: bounds.bottom() })
         .collect()
 }
+
+/// The display the cursor sits on, in the physical pixels the capture APIs use.
+///
+/// `cursor_position` and `window_rect` stay in AppKit points for hit testing; the
+/// screenshot pipeline (freeze, overlay placement) works in physical pixels, so the
+/// conversion goes through `coords` here instead.
+pub(crate) fn cursor_monitor_rect() -> Option<RECT> {
+    let cursor = ffi::cursor_location()?;
+    let (_, bounds) = ffi::display_for_point(cursor.x, cursor.y)?;
+    Some(super::coords::rect_to_host(bounds))
+}
+
+/// The cursor's position in physical screen pixels (screenshot payloads only).
+pub(crate) fn cursor_position_host() -> Option<POINT> {
+    let point = ffi::cursor_location()?;
+    let (x, y) = super::coords::point_to_host(point);
+    Some(POINT { x, y })
+}

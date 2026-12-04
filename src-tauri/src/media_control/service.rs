@@ -82,6 +82,24 @@ pub(super) fn run_shortcut(command: MediaCommand, target: Option<String>) -> Res
     })
 }
 
+/// Windows implements the absolute play-mode change over SMTC (session.rs). The command
+/// layer passes the repeat mode by name so both platforms share `media_set_play_mode`.
+pub(crate) fn set_play_mode(
+    target: String,
+    shuffle: Option<bool>,
+    repeat: Option<String>,
+) -> Result<PlayModeRejections, String> {
+    use windows::Media::MediaPlaybackAutoRepeatMode as RepeatMode;
+    let repeat = match repeat.as_deref() {
+        Some("none") => Some(RepeatMode::None),
+        Some("list") => Some(RepeatMode::List),
+        Some("track") => Some(RepeatMode::Track),
+        None => None,
+        Some(_) => return Err("Invalid repeat mode.".to_string()),
+    };
+    session::set_play_mode(target, shuffle, repeat)
+}
+
 pub(crate) fn seek(position_ms: i64, target: Option<String>) -> Result<MediaState, String> {
     on_media_thread(move || {
         let manager = request_manager()?;

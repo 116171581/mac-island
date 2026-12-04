@@ -7,19 +7,23 @@ import { SettingsChoice } from "../../components/settings/SettingsChoice";
 import { TODO_ROTATION_SECONDS, TODO_SCROLL_SPEED, TODO_VISIBLE_ROWS } from "../../features/appearance/settingsLimits";
 import type { IslandSettings } from "../../features/appearance/types";
 import { SavePathSettingsSection } from "../../features/todos/SavePathSettingsSection";
+import { TodoIconSettingsRows } from "../../features/todos/icons/TodoIconSettingsRows";
 import type { useSaveDirectorySetting } from "../../features/todos/useSaveDirectorySetting";
 import { useTranslation } from "../../i18n";
 import { ModuleSwitchSection } from "./ModuleSwitchSection";
+import type { RequestPanelPreview } from "./panelPreview";
 
 /** Settings → Todos: the module switch, the list, the focus timer, the collapsed island, and where todos are saved. */
 export function TodosSettingsPage({
   settings,
   saveDirectory,
   onSettingsChange,
+  onPreview,
 }: {
   settings: IslandSettings;
   saveDirectory: ReturnType<typeof useSaveDirectorySetting>;
-  onSettingsChange: (settings: IslandSettings) => void;
+  onSettingsChange: (settings: IslandSettings | ((current: IslandSettings) => IslandSettings)) => void;
+  onPreview: RequestPanelPreview;
 }) {
   const t = useTranslation();
 
@@ -31,6 +35,12 @@ export function TodosSettingsPage({
         onChange={(todoEnabled) => onSettingsChange({ ...settings, todoEnabled })}
       />
       <SettingsGroup title={t.settings.todo.title}>
+        <SettingsToggleRow
+          title={t.settings.todo.scheduledReminders}
+          description={t.settings.todo.scheduledRemindersDescription}
+          checked={settings.scheduledTodoReminders}
+          onChange={(scheduledTodoReminders) => onSettingsChange({ ...settings, scheduledTodoReminders })}
+        />
         <SettingsToggleRow
           title={t.settings.todo.carryOverIncomplete}
           checked={settings.carryOverIncompleteTodos}
@@ -70,7 +80,14 @@ export function TodosSettingsPage({
         />}
       </SettingsGroup>
       <SettingsGroup title={t.settings.todo.collapsedTitle}>
-        <SettingsToggleRow title={t.settings.todo.rotateTodos} checked={settings.rotateTodos}
+        <TodoIconSettingsRows value={{ style: settings.todoIconStyle, svg: settings.customTodoIconSvg, svgs: settings.customTodoIconSvgs }}
+          onChange={({ style, svg, svgs }) => {
+            onSettingsChange((current) => ({ ...current, todoIconStyle: style, customTodoIconSvg: svg, customTodoIconSvgs: svgs }));
+            onPreview("todoIcon");
+          }} />
+      </SettingsGroup>
+      <SettingsGroup title={t.settings.todo.rotationTitle}>
+        <SettingsToggleRow title={t.settings.todo.rotateTodos} description={t.settings.todo.rotationDescription} checked={settings.rotateTodos}
           onChange={(rotateTodos) => onSettingsChange({ ...settings, rotateTodos })} />
         {settings.rotateTodos && <>
           <SettingsRow title={t.settings.todo.rotationMode} indent control={

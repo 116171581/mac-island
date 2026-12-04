@@ -18,7 +18,7 @@
   background: var(--island-background-color, #2f2f37);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
   color: var(--text-1);
-  font-family: var(--font-ui);
+  font-family: var(--island-font-family);
   font-size: calc(12px * var(--island-font-scale, 1));
   font-weight: 400;
   line-height: 1.5;
@@ -35,6 +35,8 @@
 }
 
 .island-hover-card--compact {
+  /* Quota hints appear at once, with no fade-in (user, 2026-11-27). */
+  animation: none;
   max-width: calc(100vw - 12px);
   padding: 6px 10px;
   border: 0;
@@ -42,7 +44,7 @@
   corner-shape: round;
   background: #2c2c2c;
   color: #f4f4f4;
-  font-weight: 600;
+  font-weight: var(--island-text-weight);
   box-shadow: none;
 }
 
@@ -68,7 +70,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .island-hover-card {
+  .island-hover-card,
+  .island-hover-card--compact {
     animation: none;
   }
 }

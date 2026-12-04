@@ -20,9 +20,8 @@ export type SettingsExpandText = {
   tuckLookHint: string;
   /** Unit after the number fields. */
   secondsUnit: string;
-  /** Ctrl + mouse wheel over the open island switches its page. */
-  ctrlWheel: string;
-  ctrlWheelHint: string;
+  headerWheel: string;
+  headerWheelHint: string;
 };
 
 export const zhCN: SettingsExpandText = {
@@ -40,8 +39,8 @@ export const zhCN: SettingsExpandText = {
   tuckEdgeHeight: "露出高度",
   tuckLookHint: "贴边后的样子在「外观 → 贴边隐藏」里设置。",
   secondsUnit: "秒",
-  ctrlWheel: "Ctrl + 滚轮切换页面",
-  ctrlWheelHint: "展开时按住 Ctrl 滚动鼠标滚轮，按顶栏顺序切到上一页或下一页。",
+  headerWheel: "在顶栏滚动切换页面",
+  headerWheelHint: "展开后在顶栏滚动切页。内容区仍可正常滚动。",
 };
 
 export const en: SettingsExpandText = {
@@ -59,6 +58,6 @@ export const en: SettingsExpandText = {
   tuckEdgeHeight: "Visible edge",
   tuckLookHint: "How the tucked island looks is under Appearance → Tuck to the edge.",
   secondsUnit: "s",
-  ctrlWheel: "Ctrl + wheel switches pages",
-  ctrlWheelHint: "On the open island, hold Ctrl and turn the mouse wheel to go to the previous or next page in the header's order.",
+  headerWheel: "Scroll the header to switch pages",
+  headerWheelHint: "Scroll over the expanded island’s header to switch pages. The content area scrolls as usual.",
 };

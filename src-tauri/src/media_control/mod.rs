@@ -32,7 +32,7 @@ mod watcher;
 #[cfg(windows)]
 mod worker;
 
-pub(super) use state::{AudioLevel, MediaCommand, MediaState};
+pub(super) use state::{AudioLevel, MediaCommand, MediaState, PlayModeRejections};
 // 会话列表与毫秒时钟是 Windows 的 SMTC 侧在用；macOS 的 MediaRemote 侧有自己的读取。
 #[cfg(windows)]
 pub(super) use state::MediaSessionInfo;
@@ -111,6 +111,17 @@ pub async fn media_cycle_repeat(target: Option<String>) -> Result<MediaState, St
 }
 
 #[tauri::command]
+pub async fn media_set_play_mode(
+    target: String,
+    shuffle: Option<bool>,
+    repeat: Option<String>,
+) -> Result<PlayModeRejections, String> {
+    tauri::async_runtime::spawn_blocking(move || service::set_play_mode(target, shuffle, repeat))
+        .await
+        .map_err(|error| format!("Failed to join the play mode task: {error}"))?
+}
+
+#[tauri::command]
 pub async fn media_seek(
     position_ms: i64,
     target: Option<String>,
@@ -151,6 +162,7 @@ macro_rules! tauri_commands {
             crate::media_control::media_previous,
             crate::media_control::media_toggle_shuffle,
             crate::media_control::media_cycle_repeat,
+            crate::media_control::media_set_play_mode,
             crate::media_control::media_seek,
             crate::media_control::media_set_volume,
         ] $($rest)*)

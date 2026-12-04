@@ -4,7 +4,11 @@ export type LyricsSettingValues = {
   lyricsOnline: boolean;
   lyricsChinese: boolean;
   lyricWordFill: boolean;
+  lyricMarquee: boolean;
+  collapsedAdditionalLyrics: boolean;
   lyricsAppleMusic: boolean;
+  lyricsLxEnabled: boolean;
+  lyricsLxPort: number;
   lyricsOffsetMs: number;
 };
 
@@ -18,7 +22,11 @@ export const DEFAULT_LYRICS_SETTINGS: LyricsSettingValues = {
   lyricsOnline: true,
   lyricsChinese: true,
   lyricWordFill: false,
+  lyricMarquee: false,
+  collapsedAdditionalLyrics: false,
   lyricsAppleMusic: false,
+  lyricsLxEnabled: false,
+  lyricsLxPort: 23330,
   lyricsOffsetMs: 0,
 };
 
@@ -33,6 +41,11 @@ export function normalizeLyricsSettings(saved: Partial<Record<keyof LyricsSettin
     lyricsOnline: saved?.lyricsOnline !== false,
     lyricsChinese: saved?.lyricsChinese !== false,
     lyricWordFill: saved?.lyricWordFill === true,
+    lyricMarquee: saved?.lyricMarquee === true,
+    collapsedAdditionalLyrics: saved?.collapsedAdditionalLyrics === true,
     lyricsAppleMusic: saved?.lyricsAppleMusic === true,
+    lyricsLxEnabled: saved?.lyricsLxEnabled === true,
+    lyricsLxPort: typeof saved?.lyricsLxPort === "number" && Number.isFinite(saved.lyricsLxPort)
+      && saved.lyricsLxPort >= 1 && saved.lyricsLxPort <= 65535 ? Math.round(saved.lyricsLxPort) : 23330,
   };
 }

@@ -20,6 +20,12 @@ pub(crate) mod office_im {
     pub(crate) use super::empty_tauri_commands as tauri_commands;
 }
 
+// Any-app notification capture reads Windows Toasts (win32/notification_access.rs); macOS keeps
+// the chat reminders it already reads from Notification Center (notifications_mac).
+pub(crate) mod notification_capture {
+    pub(crate) use super::empty_tauri_commands as tauri_commands;
+}
+
 pub(crate) mod qq_notifications {
     pub(crate) use super::empty_tauri_commands as tauri_commands;
 }

@@ -5,25 +5,26 @@ import "./styles/tokens.css";
 import "./styles/fonts.css";
 import "./styles/base.css";
 import { IslandApp } from "./windows/island/IslandApp";
-import { TranslationWindow } from "./windows/translation/TranslationWindow";
-import { SettingsWindow } from "./windows/settings/SettingsWindow";
-import { EyeCareWindow } from "./windows/eye-care/EyeCareWindow";
-import { ClipboardWindow } from "./windows/clipboard/ClipboardWindow";
 import { I18nProvider, loadLocale, TRANSLATIONS } from "./i18n";
 import { trackIslandTopEdge } from "./windows/island/topEdge";
 import { installSameWindowStorageEvents } from "./lib/sameWindowStorageEvents";
 import { shouldPreventContextMenu } from "./lib/contextMenu";
 import { applyDocumentTheme } from "./features/appearance/useDocumentTheme";
 import { loadSettings } from "./features/appearance/storage";
-import { captureFirstLaunch } from "./features/onboarding/firstLaunch";
+import { initializeFirstLaunchDefaults } from "./windows/island/initializeDefaults";
 import { installAppLogCapture } from "./features/diagnostics/appLogCapture";
 import { logStartupSettings } from "./features/diagnostics/islandSettings";
 import { restoreConfigBeforeMount } from "./features/config-transfer/bootstrap";
+import { initHolidayOverrides } from "./features/todos/calendar-marks/holidayOverrides";
 
 const windowKind = new URLSearchParams(window.location.search).get("window");
+const TranslationWindow = React.lazy(() => import("./windows/translation/TranslationWindow").then((module) => ({ default: module.TranslationWindow })));
+const SettingsWindow = React.lazy(() => import("./windows/settings/SettingsWindow").then((module) => ({ default: module.SettingsWindow })));
+const EyeCareWindow = React.lazy(() => import("./windows/eye-care/EyeCareWindow").then((module) => ({ default: module.EyeCareWindow })));
+const ClipboardWindow = React.lazy(() => import("./windows/clipboard/ClipboardWindow").then((module) => ({ default: module.ClipboardWindow })));
 const ScreenshotWindow = React.lazy(() => import("./windows/screenshot/ScreenshotWindow").then((module) => ({ default: module.ScreenshotWindow })));
 const ScreenshotOcrWindow = React.lazy(() => import("./windows/screenshot-ocr/ScreenshotOcrWindow").then((module) => ({ default: module.ScreenshotOcrWindow })));
-const ScreenshotTranslationWindow = React.lazy(() => import("./windows/screenshot-translation/ScreenshotTranslationWindow").then((module) => ({ default: module.ScreenshotTranslationWindow })));
+const ScreenshotDocumentWindow = React.lazy(() => import("./windows/screenshot-document/ScreenshotDocumentWindow").then((module) => ({ default: module.ScreenshotDocumentWindow })));
 const PinnedImageWindow = React.lazy(() => import("./windows/pinned-image/PinnedImageWindow").then((module) => ({ default: module.PinnedImageWindow })));
 // First, so errors while the window starts are in the diagnostic log when it is on.
 installAppLogCapture();
@@ -50,8 +51,9 @@ class ScreenshotErrorBoundary extends React.Component<{ children: React.ReactNod
 
 async function mountApp() {
   await restoreConfigBeforeMount();
-  // Before loading the settings, which may save them on a first launch.
-  captureFirstLaunch();
+  await initializeFirstLaunchDefaults(windowKind === null);
+  // After config restore so refreshed holiday data survives an import; before the first paint.
+  initHolidayOverrides();
   // Before the first paint, so no window shows a frame in the wrong colour scheme.
   const settings = loadSettings();
   applyDocumentTheme(settings);
@@ -100,8 +102,8 @@ async function mountApp() {
           <ClipboardWindow />
         ) : windowKind === "screenshot-ocr" ? (
           <ScreenshotOcrWindow />
-        ) : windowKind === "screenshot-translation" ? (
-          <ScreenshotTranslationWindow />
+        ) : windowKind === "screenshot-document" ? (
+          <ScreenshotDocumentWindow />
         ) : windowKind === "pinned-image" ? (
           <PinnedImageWindow />
         ) : windowKind === "screenshot" ? (

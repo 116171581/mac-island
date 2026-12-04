@@ -99,11 +99,9 @@ fn grab(slot: &mut Option<((i32, i32), Duplication)>, region: ScreenRect) -> Sho
 
     Err(last_error.unwrap_or_else(|| "抓屏失败".to_string()))
 }
-pub(crate) fn capture_rgba(region: ScreenRect) -> Result<(u32, u32, Vec<u8>), String> {
-    request(region, false)
-}
-
-pub(crate) fn capture_rgba_fresh(region: ScreenRect) -> Shot {
+/// 抓取 `region` 的全分辨率像素。名字与 Windows 版一致：官方那份走 GDI，
+/// 这里走平台屏幕采集（macOS 是 CGWindowListCreateImage）。
+pub(crate) fn capture_screen(region: ScreenRect) -> Shot {
     request(region, true)
 }
 
@@ -145,67 +143,11 @@ pub(crate) fn copy_png_to_clipboard(png: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("无法写入剪贴板：{error}"))
 }
 
-/// 抓取 `region` 并编码成 PNG。
-pub(crate) fn capture_png(region: ScreenRect) -> Result<Vec<u8>, String> {
-    let (width, height, rgba) = capture_rgba(region)?;
-    let image = image::RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "图像尺寸与像素数据不匹配".to_string())?;
-    let mut png = Vec::new();
-    image
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|error| format!("PNG 编码失败：{error}"))?;
-    Ok(png)
-}
-
-/// 抓取 `region` 并直接放进系统剪贴板。
-pub(crate) fn copy_region_to_clipboard(region: ScreenRect) -> Result<(), String> {
-    let (width, height, rgba) = capture_rgba(region)?;
-    let mut clipboard = arboard::Clipboard::new().map_err(|error| format!("无法打开剪贴板：{error}"))?;
-    clipboard
-        .set_image(arboard::ImageData {
-            width: width as usize,
-            height: height as usize,
-            bytes: std::borrow::Cow::from(rgba),
-        })
-        .map_err(|error| format!("无法写入剪贴板：{error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 真实抓屏，需要桌面会话：`cargo test -- --ignored screenshot`
-    #[test]
-    #[ignore = "需要真实桌面会话"]
-    fn captures_a_region_as_png() {
-        let png = capture_png((100, 100, 300, 250)).expect("抓屏应当成功");
-        assert!(png.len() > 8, "PNG 太小：{} 字节", png.len());
-        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "不是合法的 PNG 头");
-    }
-
-    /// 连拍两张，第二张应当明显快（设备与桌面复制已复用）：`cargo test -- --ignored screenshot`
-    #[test]
-    #[ignore = "需要真实桌面会话"]
-    fn repeated_capture_is_fast() {
-        let first = std::time::Instant::now();
-        capture_png((100, 100, 300, 250)).expect("第一张应当成功");
-        let first_ms = first.elapsed().as_millis();
-        let second = std::time::Instant::now();
-        capture_png((100, 100, 300, 250)).expect("第二张应当成功");
-        let second_ms = second.elapsed().as_millis();
-        println!("first={first_ms}ms second={second_ms}ms");
-        assert!(second_ms <= 400, "复用后第二张仍要 {second_ms}ms");
-    }
-
-    #[test]
-    fn rejects_empty_region() {
-        assert!(capture_png((10, 10, 10, 50)).is_err());
-        assert!(capture_png((10, 10, 50, 10)).is_err());
-    }
-}
-
 /// Encode according to the chosen suffix, rejecting accidental arbitrary-file writes.
-pub(crate) fn save_image_to(bytes: &[u8], target: &std::path::Path) -> Result<(), String> {
+///
+/// `quality` only applies to JPG (the long-document export asks for a level); PNG keeps
+/// the lossless default.
+pub(crate) fn save_image_to(bytes: &[u8], target: &std::path::Path, quality: Option<u8>) -> Result<(), String> {
     if !target.is_absolute() { return Err("请选择完整的保存路径".into()); }
     let suffix = target.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
     let format = match suffix.as_str() {
@@ -217,6 +159,11 @@ pub(crate) fn save_image_to(bytes: &[u8], target: &std::path::Path) -> Result<()
     let image = if format == image::ImageFormat::Jpeg { image::DynamicImage::ImageRgb8(image.to_rgb8()) } else { image };
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|error| format!("无法创建保存目录：{error}"))?;
+    }
+    if let (image::ImageFormat::Jpeg, Some(quality)) = (format, quality) {
+        let file = std::fs::File::create(target).map_err(|error| format!("无法保存图片：{error}"))?;
+        return image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality.clamp(1, 100))
+            .encode_image(&image).map_err(|error| format!("无法保存图片：{error}"));
     }
     image.save_with_format(target, format).map_err(|error| format!("无法保存图片：{error}"))
 }
@@ -232,15 +179,15 @@ mod save_tests {
         let root = std::env::temp_dir().join(format!("fly-island-save-test-{}", std::process::id()));
         for (suffix, format) in [("png", image::ImageFormat::Png), ("jpg", image::ImageFormat::Jpeg)] {
             let target = root.join(format!("shot.{suffix}"));
-            save_image_to(bytes.get_ref(), &target).unwrap();
+            save_image_to(bytes.get_ref(), &target, None).unwrap();
             let saved = std::fs::read(&target).unwrap();
             assert_eq!(image::guess_format(&saved).unwrap(), format);
             let decoded = image::load_from_memory(&saved).unwrap();
             assert_eq!((decoded.width(), decoded.height()), (13, 7));
         }
-        assert!(save_image_to(bytes.get_ref(), &root.join("invalid.exe")).is_err());
+        assert!(save_image_to(bytes.get_ref(), &root.join("invalid.exe"), None).is_err());
         assert!(!root.join("invalid.exe").exists());
-        assert!(save_image_to(bytes.get_ref(), std::path::Path::new("relative.png")).is_err());
+        assert!(save_image_to(bytes.get_ref(), std::path::Path::new("relative.png"), None).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 }

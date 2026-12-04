@@ -1,4 +1,5 @@
 mod direction;
+pub(crate) mod batch;
 mod free;
 mod provider;
 mod chat;
@@ -9,9 +10,7 @@ use crate::clipboard_history::{parse_shortcut_binding, ShortcutBinding};
 use crate::legacy_migration;
 use arboard::Clipboard;
 use keyring::{Entry, Error as KeyringError};
-use provider::{
-    completions_url, find_provider, parse_completion, resolve_model, Provider, ProviderKind,
-};
+use provider::{find_provider, parse_completion, Provider, ProviderKind};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -20,7 +19,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size,
+    WebviewWindowBuilder,
+};
 use crate::platform::types::{HWND, LPARAM, LRESULT, WPARAM, WM_APP, WM_HOTKEY};
 
 use crate::platform::{
@@ -35,6 +37,14 @@ const HOTKEY_ID: i32 = 0x4654;
 const CHANGE_HOTKEY_MESSAGE: u32 = WM_APP + 0x52;
 const TRANSLATION_ISLAND_SHORTCUT_EVENT: &str = "translation-island-shortcut";
 const MAX_CHARACTERS: usize = 5_000;
+static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+fn client() -> Result<&'static reqwest::Client, String> {
+    CLIENT.get_or_init(|| reqwest::Client::builder()
+        .build()
+        .map_err(|error| format!("无法创建翻译请求：{error}")))
+        .as_ref().map_err(String::clone)
+}
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static HAS_POSITIONED_WINDOW: AtomicBool = AtomicBool::new(false);
@@ -62,11 +72,24 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-#[tauri::command]
-pub fn toggle_translation_window(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window(WINDOW_LABEL)
-        .ok_or_else(|| "Translation window was not found.".to_string())?;
+fn toggle(app: &AppHandle) -> Result<(), String> {
+    let window = if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        window
+    } else {
+        let config = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == WINDOW_LABEL)
+            .ok_or_else(|| "Translation window config was not found.".to_string())?
+            .clone();
+        WebviewWindowBuilder::from_config(app, &config)
+            .map_err(|error| error.to_string())?
+            .visible(false)
+            .build()
+            .map_err(|error| error.to_string())?
+    };
     if window.is_visible().map_err(|error| error.to_string())? {
         return window.hide().map_err(|error| error.to_string());
     }
@@ -130,11 +153,16 @@ pub fn toggle_translation_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn toggle_translation_window(app: AppHandle) -> Result<(), String> {
+    toggle(&app)
+}
+
+#[tauri::command]
 pub fn hide_translation_window(app: AppHandle) -> Result<(), String> {
-    app.get_webview_window(WINDOW_LABEL)
-        .ok_or_else(|| "Translation window was not found.".to_string())?
-        .hide()
-        .map_err(|error| error.to_string())
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -208,49 +236,21 @@ pub async fn translate_text(
     if text.chars().count() > MAX_CHARACTERS {
         return Err("单次最多翻译 5000 个字符。".to_string());
     }
-    let target = match direction.as_str() {
-        "zh-en" => "en",
-        "en-zh" => "zh",
-        // By the language most of the text is in, not by any Chinese at all.
-        "auto" => direction::auto_target(text),
-        _ => return Err("不支持的翻译方向。".to_string()),
-    };
+    let (source, target) = direction::languages(&direction, text)
+        .ok_or("不支持的翻译方向。")?;
     let provider = find_provider(provider.as_deref())?;
+    if source == target {
+        return Ok(text.to_owned());
+    }
+    let automatic_pair = matches!(direction.as_str(), "auto" | "auto/auto");
     if provider.kind != ProviderKind::Chat {
-        return free::translate(provider, text, target).await;
+        let source = if automatic_pair && provider.kind == ProviderKind::Google { "auto" } else { source };
+        return free::translate(client()?, provider, text, source, target).await;
     }
-    let endpoint = completions_url(provider, base_url.as_deref())?;
-    let model = resolve_model(provider, model.as_deref())?;
-    let name = provider.name;
-    let secret = read_secret(provider)?.ok_or_else(|| format!("请先配置{name}的 API 密钥。"))?;
-    let client = reqwest::Client::builder()
-        // Self-hosted gateways and relays can be slow to answer a long text.
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|error| format!("无法创建翻译请求：{error}"))?;
-
-    let language = if target == "en" {
-        "English"
-    } else {
-        "Simplified Chinese"
-    };
-    let response = client
-        .post(endpoint)
-        .bearer_auth(&secret)
-        .json(&chat::request_body(provider, &model, language, text))
-        .send()
-        .await
-        .map_err(|error| format!("{name} 请求失败：{error}"))?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let detail = response.text().await.unwrap_or_default();
-        return Err(chat::response_error(name, &model, status, &detail, &secret));
-    }
-    let result: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|error| format!("无法读取 {name} 结果：{error}"))?;
-    parse_completion(provider, &result)
+    let request = chat::Request::new(provider, base_url.as_deref(), model.as_deref())?;
+    let source = (!automatic_pair && source != "auto").then(|| direction::language_name(source));
+    let target = direction::language_name(target);
+    parse_completion(provider, &request.complete(source, target, text, false).await?)
 }
 
 #[tauri::command]
@@ -398,7 +398,7 @@ impl WindowMessages for TranslationHotkeyWindow {
                     }
                     let _ = app.emit(TRANSLATION_ISLAND_SHORTCUT_EVENT, ());
                 } else {
-                    let _ = toggle_translation_window(app.clone());
+                    let _ = toggle(app);
                 }
             }
             return Some(LRESULT(0));
@@ -424,6 +424,7 @@ macro_rules! tauri_commands {
             crate::translation::save_translation_secret,
             crate::translation::delete_translation_secret,
             crate::translation::translate_text,
+            crate::translation::batch::translate_text_batch,
             crate::translation::set_translation_shortcut,
             crate::translation::set_translation_enabled,
             crate::translation::set_translation_target,

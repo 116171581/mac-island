@@ -1,4 +1,4 @@
-import { isGlass } from "../../features/appearance/settings";
+import { glassCaptureBlur, isGlass } from "../../features/appearance/settings";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DEFAULT_SETTINGS } from "../../features/appearance/settings";
@@ -25,6 +25,7 @@ type IslandWindowOptions = {
   /** A grown message preview's size, and whether clicks pass through it (useMessageNotice). */
   notice: IslandNotice;
   onCollapse: (reason: "focus_lost") => void;
+  nativeHoverRef: { readonly current: boolean };
 };
 
 export type IslandNotice = { width: number | null; height: number | null; clickThrough: boolean };
@@ -39,10 +40,11 @@ export function useIslandWindow({
   collapsedIslandWidth,
   notice,
   onCollapse,
+  nativeHoverRef,
 }: IslandWindowOptions) {
   const syncNativeLayout = useNativeLayout(settings);
   // The glass's live backdrop: what is behind the island, blurred (glass_capture.rs).
-  useGlassCapture(isGlass(settings.material), isTucked, settings.glassBlur, mode === "expanded");
+  useGlassCapture(isGlass(settings.material), isTucked, glassCaptureBlur(settings.material, settings.glassBlur), mode === "expanded");
   const { isPositionDetached, setIsPositionDetached, islandPositionRef, startIslandDrag } = useIslandPosition(settings.positionLocked);
   const [nativeGlassState, setNativeGlassState] =
     useState<NativeGlassState>("disabled");
@@ -198,10 +200,16 @@ export function useIslandWindow({
       .onFocusChanged(({ payload: focused }) => {
         // A blur that is not the island's own hand-back means the user went elsewhere (a click on
         // another app, Cmd+Tab): the open panel closes. The hand-back that follows the cursor
-        // leaving the panel is marked (hoverFocusHandBack.ts) and left to "展开后自动收起".
-        if (!focused && mode === "expanded" && !isIslandPickerOpen() && !isHoverFocusHandBack()) {
-          onCollapse("focus_lost");
+        // leaving the panel is marked (hoverFocusHandBack.ts) and left to "展开后自动收起" and
+        // the hover-leave delay. A WebView focus flap while the cursor is still on the island
+        // (native hover signal or the CSS one) must not close it either.
+        if (focused || mode !== "expanded" || isIslandPickerOpen() || isHoverFocusHandBack()) {
+          return;
         }
+        if (nativeHoverRef.current || document.querySelector(".island:hover")) {
+          return;
+        }
+        onCollapse("focus_lost");
       })
       .then((nextUnlisten) => {
         if (didCancel) {
@@ -218,7 +226,7 @@ export function useIslandWindow({
       didCancel = true;
       unlisten?.();
     };
-  }, [onCollapse, mode]);
+  }, [nativeHoverRef, onCollapse, mode]);
 
   return { isPositionDetached, nativeGlassState, minimizeIsland, startIslandDrag, resetIslandPosition };
 }

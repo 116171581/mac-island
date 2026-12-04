@@ -14,6 +14,8 @@ use windows::{
 /// 超过这个尺寸就不再放大，避免无谓的耗时。
 const MAX_EDGE: u32 = 4000;
 
+use super::ocr_text::{normalize_ocr_line, normalize_ocr_text};
+
 /// 识别 PNG 里的文字，按行返回（换行分隔）。
 pub(crate) fn recognize(png: &[u8]) -> Result<String, String> {
     let _com = crate::platform::com::ComApartment::multithreaded().map_err(|error| format!("无法初始化 COM：{error}"))?;
@@ -70,35 +72,8 @@ pub(crate) fn recognize(png: &[u8]) -> Result<String, String> {
         }
     }
 
-    Ok(cleanup(&best))
+    Ok(normalize_ocr_text(&best))
 }
-
-/// 去掉汉字之间被引擎插进来的空格；英文单词之间的空格要保留。
-fn cleanup(text: &str) -> String {
-    let characters: Vec<char> = text.chars().collect();
-    let mut output = String::with_capacity(text.len());
-    for (index, character) in characters.iter().enumerate() {
-        if *character != ' ' && *character != '\u{3000}' {
-            output.push(*character);
-            continue;
-        }
-        let before = characters[..index].iter().rev().find(|value| !value.is_whitespace());
-        let after = characters[index + 1..].iter().find(|value| !value.is_whitespace());
-        let cjk = |value: &char| (0x4E00..=0x9FFF).contains(&(*value as u32));
-        // 汉字、中文标点两侧的空格都删掉；英文单词之间的空格保留。
-        let punctuation = |value: &char| {
-            matches!(*value, '，' | '。' | '！' | '？' | '：' | '；' | '、' | '（' | '）' | '《' | '》')
-        };
-        if let (Some(left), Some(right)) = (before, after) {
-            if (cjk(left) || punctuation(left)) && (cjk(right) || punctuation(right)) {
-                continue;
-            }
-        }
-        output.push(*character);
-    }
-    output.trim().to_string()
-}
-
 
 /// 一行识别结果：文字 + 在原图里的像素矩形。
 pub(crate) struct OcrLine {
@@ -150,8 +125,8 @@ pub(crate) fn recognize_lines(png: &[u8]) -> Result<Vec<OcrLine>, String> {
         let mut found = Vec::new();
         for line in &lines {
             let Ok(text) = line.Text() else { continue };
-            let text = text.to_string_lossy();
-            if text.trim().is_empty() {
+            let text = normalize_ocr_line(&text.to_string_lossy());
+            if text.is_empty() {
                 continue;
             }
             let Ok(words) = line.Words() else { continue };
@@ -172,7 +147,7 @@ pub(crate) fn recognize_lines(png: &[u8]) -> Result<Vec<OcrLine>, String> {
             }
             let scale_back = factor as f32;
             found.push(OcrLine {
-                text: text.trim().to_string(),
+                text,
                 x: (left / scale_back) as i32,
                 y: (top / scale_back) as i32,
                 width: ((right - left) / scale_back) as i32,
@@ -327,4 +302,5 @@ mod tests {
     fn score_prefers_real_text() {
         assert!(super::score("PS-XAYT-Vertex-IQ200") > super::score("PS · 、 仃 已 已 02 開"));
     }
+
 }

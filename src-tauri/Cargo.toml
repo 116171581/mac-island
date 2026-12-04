@@ -1,6 +1,6 @@
 [package]
 name = "fly-island"
-version = "3.4.3"
+version = "3.6.1"
 description = "A compact floating island shell for Windows."
 authors = ["you"]
 edition = "2021"
@@ -28,8 +28,11 @@ image = { version = "0.25", default-features = false, features = ["bmp", "gif", 
 imap = "3.0.0-alpha.15"
 imap-proto = "0.16"
 mailparse = "0.17"
+# Checks the plugin index's signature with the updater key (already in the tree through tauri-plugin-updater).
+minisign-verify = "0.2"
 native-tls = "0.2"
 pollster = "0.4"
+png = "0.18"
 regex = "1"
 ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -57,6 +60,7 @@ clipboard-win = "5"
 keyring = { version = "4.2", default-features = false, features = ["v1", "windows-native-keyring-store"] }
 ndarray = "0.16"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "ndarray"] }
+webview2-com = "0.38.2"
 windows = { version = "0.61", features = ["ApplicationModel", "Data_Xml_Dom", "Devices_Geolocation", "Devices_Power", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media", "Media_Control", "Media_Ocr", "Globalization", "Storage_Streams", "UI_Notifications_Management", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_Threading"] }
 windows-future = { version = "0.2", features = ["std"] }
 

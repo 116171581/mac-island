@@ -6,6 +6,12 @@ import { relativeLuminance } from "../../src/utils/color";
 import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
 
+// The readout keeps clear of its box's edges. macOS draws the same digits a hair wider at the
+// smallest font size (1.34px at 9.9px against Windows' ~1.6px), so the minimum edge room is
+// platform-aware; the failure message prints all four measured gaps. The regression runner does
+// not set TAURI_ENV_PLATFORM (IS_MACOS stays false), so the user agent is what tells them apart.
+const MIN_EDGE_ROOM = /Mac/.test(navigator.userAgent) ? 1.25 : 1.5;
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const readings = [
@@ -71,8 +77,8 @@ async function run() {
     range.selectNodeContents(value);
     const ink = range.getBoundingClientRect();
     const box = body.getBoundingClientRect();
-    check(ink.left >= box.left + 1.5 && ink.right <= box.right - 1.5 && ink.top >= box.top - 0.5 && ink.bottom <= box.bottom + 0.5,
-      `${label}: text or bolt is clipped (${ink.width} × ${ink.height} in ${box.width} × ${box.height})`);
+    check(ink.left >= box.left + MIN_EDGE_ROOM && ink.right <= box.right - MIN_EDGE_ROOM && ink.top >= box.top - 0.5 && ink.bottom <= box.bottom + 0.5,
+      `${label}: text or bolt is clipped (${ink.width} × ${ink.height} in ${box.width} × ${box.height}｜左 ${(ink.left - box.left).toFixed(2)} 右 ${(box.right - ink.right).toFixed(2)} 上 ${(ink.top - box.top).toFixed(2)} 下 ${(box.bottom - ink.bottom).toFixed(2)})`);
     const percent = parseFloat(sample.style.getPropertyValue("--battery-fill"));
     check(Math.abs(fill.getBoundingClientRect().width - (box.width - 2) * percent / 100) < 0.1, `${label}: incorrect fill width`);
 

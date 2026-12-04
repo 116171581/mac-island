@@ -42,6 +42,34 @@ pub(super) fn read_image(directory: &Path, stored_path: &str) -> Result<String, 
     ))
 }
 
+/// Real on-disk paths of an item for a native file drag (files first, else the stored image).
+///
+/// Only the Windows drag path reaches this today: macOS reports the drag as unsupported
+/// (`mac/ole.rs::DRAG_UNSUPPORTED`), so the helper has no caller in that build yet.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(super) fn drag_paths_for(
+    directory: &Path,
+    items: &[super::ClipboardHistoryItem],
+    id: &str,
+) -> Result<Vec<String>, String> {
+    let item = items
+        .iter()
+        .find(|item| item.id == id)
+        .ok_or("Clipboard item was not found.")?;
+    let mut paths = item.files.clone().unwrap_or_default();
+    // An image copied as a file in Explorer drags out as that file while it is still there.
+    let files_present = !paths.is_empty() && paths.iter().all(|p| Path::new(p).exists());
+    if let Some(image) = item.image.as_ref().filter(|_| !files_present) {
+        let path = managed_path(directory, &image.original_path)?;
+        return Ok(vec![path.to_string_lossy().into_owned()]);
+    }
+    paths.retain(|p| Path::new(p).exists());
+    if paths.is_empty() {
+        return Err("This clipboard item has no file to drag.".into());
+    }
+    Ok(paths)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

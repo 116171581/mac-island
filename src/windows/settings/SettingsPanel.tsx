@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { AppearanceSettingsPage } from "./AppearanceSettingsPage";
-import { DEFAULT_SETTINGS_CATEGORY, type SettingsCategory } from "./categories";
+import { DEFAULT_SETTINGS_CATEGORY, settingsGroups, type SettingsCategory } from "./categories";
 import { GeneralSettingsPage } from "./GeneralSettingsPage";
 import { AgentSettingsPage } from "./AgentSettingsPage";
 import { AgentConnectSettingsPage } from "./AgentConnectSettingsPage";
@@ -17,8 +17,12 @@ import { useAvailableCategory, useOpenPluginSettings } from "./usePluginPageNavi
 import { ClockWeatherSettingsPage } from "./ClockWeatherSettingsPage";
 import { CenteredClockSettingsPage } from "./CenteredClockSettingsPage";
 import { ScreenshotPluginSettings } from "./ScreenshotPluginSettings";
+import { OffWorkCountdownSettingsPage } from "./OffWorkCountdownSettingsPage";
 import { BatterySettings } from "../../features/battery/BatterySettings";
-import { SETTINGS_FOCUS_STORAGE_KEY, takeFocusRequest, requestPanelPreview } from "./storage";
+import { SETTINGS_FOCUS_STORAGE_KEY, takeFocusRequest } from "./storage";
+import { useSettingsPanelPreview } from "./useSettingsPanelPreview";
+import { appearancePreviewMode, featurePreviewMode } from "./appearancePreview";
+import type { RequestPanelPreview } from "./panelPreview";
 import { TodosSettingsPage } from "./TodosSettingsPage";
 import { TranslationSettingsPage } from "./TranslationSettingsPage";
 import { AboutSettingsPage } from "./AboutSettingsPage";
@@ -30,10 +34,13 @@ import type { QQNotificationsController } from "../../features/messages/qq-notif
 import type { WeChatRemindersController } from "../../features/messages/wechat/WeChatReminders";
 import { useSaveDirectorySetting } from "../../features/todos/useSaveDirectorySetting";
 import { useLocale } from "../../i18n";
+import { useCategoryTitle } from "./useCategoryTitle";
+import { useSettingsSearch, type SettingsSearchTarget } from "./useSettingsSearch";
 
 type PluginSettingsPageProps = {
   settings: IslandSettings;
   onSettingsChange: (settings: IslandSettings | ((current: IslandSettings) => IslandSettings)) => void;
+  onPreview: RequestPanelPreview;
 };
 
 /** Plugin pages with controls of their own; a packaged plugin's manifest settings follow below. */
@@ -41,9 +48,13 @@ const STANDALONE_SETTINGS_PAGES: Partial<Record<SettingsCategory, ComponentType<
   clockWeather: ClockWeatherSettingsPage,
   centeredClock: CenteredClockSettingsPage,
   screenshot: ScreenshotPluginSettings,
+  "plugin:offWorkCountdown": OffWorkCountdownSettingsPage,
   devices: DeviceBatterySettings,
-  battery: ({ settings, onSettingsChange }) => <BatterySettings preferences={settings}
-    onChange={(patch) => onSettingsChange((current) => ({ ...current, ...patch }))} />,
+  battery: ({ settings, onSettingsChange, onPreview }) => <BatterySettings preferences={settings}
+    onChange={(patch) => {
+      onSettingsChange((current) => ({ ...current, ...patch }));
+      onPreview(patch.batteryHistoryEnabled === undefined ? "collapsed" : "batteryPanel");
+    }} />,
 };
 
 /**
@@ -56,6 +67,7 @@ export function SettingsPanel({
   qqNotifications,
   wechatReminders,
   detached,
+  standalone = false,
   onDetachedChange,
   onContentHeight,
 }: {
@@ -65,37 +77,111 @@ export function SettingsPanel({
   wechatReminders: WeChatRemindersController;
   /** Whether settings open in their own window (General → Separate settings window). */
   detached: boolean;
+  standalone?: boolean;
   onDetachedChange: (detached: boolean) => void;
   /** As a page of the island: told the height the open page needs, to size the island to it. */
   onContentHeight?: (height: number) => void;
 }) {
   const { locale, setLocale } = useLocale();
   const setSettings = onSettingsChange;
+  const onPreview = useSettingsPanelPreview(standalone);
+  const updateFeatureSettings: PluginSettingsPageProps["onSettingsChange"] = (next) => {
+    setSettings(next);
+    if (typeof next === "function") return;
+    const preview = featurePreviewMode(settings, next);
+    if (preview) onPreview(preview);
+  };
   const saveDirectory = useSaveDirectorySetting();
   const [category, setCategory] = useState<SettingsCategory>(DEFAULT_SETTINGS_CATEGORY);
+  const [searchTarget, setSearchTarget] = useState<SettingsSearchTarget | null>(null);
   const placed = usePlacedPlugins();
-  const activeCategory = useAvailableCategory(category, placed, setCategory);
+  const categoryTitle = useCategoryTitle();
+  const pluginPages = standalonePages(placed);
+  const categoryList = useMemo(
+    () => settingsGroups(pluginPages.map((plugin) => plugin.category as SettingsCategory)).flatMap((group) => group.categories),
+    [pluginPages],
+  );
   const openPluginSettings = useOpenPluginSettings(setCategory);
-  const pluginPage = standalonePages(placed).find((plugin) => plugin.category === activeCategory);
-  const CustomPage = STANDALONE_SETTINGS_PAGES[activeCategory];
+
+  const pageFor = (entry: SettingsCategory) => {
+    const pluginPage = pluginPages.find((plugin) => plugin.category === entry);
+    const CustomPage = STANDALONE_SETTINGS_PAGES[entry];
+    return (
+      <>
+        {entry === "general" && (
+          <GeneralSettingsPage
+            locale={locale}
+            settings={settings}
+            detachedSettings={detached}
+            onLocaleChange={setLocale}
+            onSettingsChange={setSettings}
+            onDetachedSettingsChange={onDetachedChange}
+          />
+        )}
+        {entry === "appearance" && (
+          <AppearanceSettingsPage settings={settings} onSettingsChange={setSettings} standalone={standalone} onPreview={onPreview} />
+        )}
+        {entry === "todos" && (
+          <TodosSettingsPage
+            settings={settings}
+            saveDirectory={saveDirectory}
+            onSettingsChange={updateFeatureSettings}
+            onPreview={onPreview}
+          />
+        )}
+        {entry === "messages" && (
+          <MessagesSettingsPage settings={settings} qqNotifications={qqNotifications} wechatReminders={wechatReminders} onSettingsChange={updateFeatureSettings} />
+        )}
+        {entry === "translation" && <TranslationSettingsPage settings={settings} onSettingsChange={setSettings} />}
+        {entry === "clipboard" && <ClipboardSettingsPage settings={settings} onSettingsChange={setSettings} />}
+        {entry === "music" && <MusicSettingsPage settings={settings} onSettingsChange={updateFeatureSettings} standalone={standalone} />}
+        {entry === "agents" && <AgentSettingsPage settings={settings} onSettingsChange={updateFeatureSettings} onOpenConnect={() => setCategory("agentConnect")} />}
+        {entry === "agentConnect" && <AgentConnectSettingsPage />}
+        {pluginPage && CustomPage && <CustomPage settings={settings} onSettingsChange={setSettings} onPreview={onPreview} />}
+        {pluginPage && <PluginPageGroups page={pluginPage.category} />}
+        {entry === "plugins" && <PluginsSettingsPage settings={settings} onSettingsChange={setSettings} onOpenSettings={openPluginSettings} />}
+        {entry === "about" && <AboutSettingsPage />}
+      </>
+    );
+  };
+
+  const search = useSettingsSearch({
+    renderPage: pageFor,
+    categories: categoryList,
+    titleFor: categoryTitle,
+    revision: settings,
+    onOpen: (target) => {
+      setSearchTarget(target);
+      setCategory(target.category);
+    },
+  });
+  const clearSearch = search.clear;
+
+  const changeCategory = useCallback((next: SettingsCategory) => {
+    setSearchTarget(null);
+    clearSearch();
+    setCategory(next);
+  }, [clearSearch]);
+
+  const activeCategory = useAvailableCategory(category, placed, changeCategory);
   const highlightSaveDirectory = saveDirectory.highlight;
 
   // The island asks for the save path when an export has nowhere to go; it lives on the todos page.
   const focusSavePath = useCallback(() => {
-    setCategory("todos");
+    changeCategory("todos");
     highlightSaveDirectory();
-  }, [highlightSaveDirectory]);
+  }, [changeCategory, highlightSaveDirectory]);
   // A part of the island (or the translation window) asked for one of the pages.
   const focusRequestedSection = useCallback(() => {
     const section = takeFocusRequest();
     if (section === "savePath") focusSavePath();
-    if (section === "translation") setCategory("translation");
-    if (section === "music") setCategory("music");
-    if (section === "devices") setCategory("devices");
-    if (section === "mail") setCategory("messages");
-    if (section === "updates") setCategory("about");
-    if (section === "plugins") setCategory("plugins");
-  }, [focusSavePath]);
+    if (section === "translation") changeCategory("translation");
+    if (section === "music") changeCategory("music");
+    if (section === "devices") changeCategory("devices");
+    if (section === "mail") changeCategory("messages");
+    if (section === "updates") changeCategory("about");
+    if (section === "plugins") changeCategory("plugins");
+  }, [changeCategory, focusSavePath]);
 
   useEffect(() => {
     focusRequestedSection();
@@ -109,49 +195,20 @@ export function SettingsPanel({
   const resetAppearance = useCallback(() => {
     const next = withColorBackup(settings, withAppearanceFrom(settings, DEFAULT_SETTINGS));
     setSettings(next);
-    if (next !== settings) requestPanelPreview("collapsed");
-  }, [settings, setSettings]);
+    if (next !== settings) onPreview(appearancePreviewMode(settings, next) ?? "collapsed");
+  }, [settings, setSettings, onPreview]);
 
   return (
     <LayoutEditor
       key={activeCategory}
       category={activeCategory}
-      onCategoryChange={setCategory}
+      onCategoryChange={changeCategory}
       onContentHeight={onContentHeight}
       titleAction={activeCategory === "appearance" && <ResetAppearanceButton onReset={resetAppearance} />}
+      search={search}
+      target={searchTarget}
     >
-      {activeCategory === "general" && (
-        <GeneralSettingsPage
-          locale={locale}
-          settings={settings}
-          detachedSettings={detached}
-          onLocaleChange={setLocale}
-          onSettingsChange={setSettings}
-          onDetachedSettingsChange={onDetachedChange}
-        />
-      )}
-      {activeCategory === "appearance" && (
-        <AppearanceSettingsPage settings={settings} onSettingsChange={setSettings} />
-      )}
-      {activeCategory === "todos" && (
-        <TodosSettingsPage
-          settings={settings}
-          saveDirectory={saveDirectory}
-          onSettingsChange={setSettings}
-        />
-      )}
-      {activeCategory === "messages" && (
-        <MessagesSettingsPage settings={settings} qqNotifications={qqNotifications} wechatReminders={wechatReminders} onSettingsChange={setSettings} />
-      )}
-      {activeCategory === "translation" && <TranslationSettingsPage settings={settings} onSettingsChange={setSettings} />}
-      {activeCategory === "clipboard" && <ClipboardSettingsPage settings={settings} onSettingsChange={setSettings} />}
-      {activeCategory === "music" && <MusicSettingsPage settings={settings} onSettingsChange={setSettings} />}
-      {activeCategory === "agents" && <AgentSettingsPage settings={settings} onSettingsChange={setSettings} onOpenConnect={() => setCategory("agentConnect")} />}
-      {activeCategory === "agentConnect" && <AgentConnectSettingsPage />}
-      {pluginPage && CustomPage && <CustomPage settings={settings} onSettingsChange={setSettings} />}
-      {pluginPage && <PluginPageGroups page={pluginPage.category} />}
-      {activeCategory === "plugins" && <PluginsSettingsPage settings={settings} onSettingsChange={setSettings} onOpenSettings={openPluginSettings} />}
-      {activeCategory === "about" && <AboutSettingsPage />}
+      {pageFor(activeCategory)}
     </LayoutEditor>
   );
 }

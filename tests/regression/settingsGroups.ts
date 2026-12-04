@@ -115,11 +115,11 @@ export async function checkGroups(category: string, panel: HTMLElement, check: (
       "General: browser expanded-panel auto-tuck can be switched off and is saved");
     await act(async () => collapseOnLeave.click());
     const position = rowsOf(panel, "位置");
-    check(titles(position).join() === "回到默认位置,锁定小岛位置,展开时按住 Ctrl 拖动", "General: Ctrl dragging is grouped with position controls");
+    check(titles(position).join() === "回到默认位置,锁定小岛位置,展开时按住 Command（⌘）拖动", "General: Command dragging is grouped with position controls");
     const ctrlDrag = position[2].querySelector<HTMLInputElement>("input[role='switch']")!;
-    check(ctrlDrag.checked, "General: expanded Ctrl drag defaults on");
+    check(ctrlDrag.checked, "General: expanded Command drag defaults on");
     await act(async () => ctrlDrag.click());
-    check(JSON.parse(localStorage.getItem("fly-island-settings")!).expandedCtrlDrag === false, "General: turning expanded Ctrl drag off is saved");
+    check(JSON.parse(localStorage.getItem("fly-island-settings")!).expandedCtrlDrag === false, "General: turning expanded Command drag off is saved");
     await act(async () => ctrlDrag.click());
   } else if (category === "todos") {
     const taskRows = rowsOf(panel, "任务");

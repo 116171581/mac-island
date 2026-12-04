@@ -4,12 +4,52 @@
 //! 每个插件只加自己的命令与界面。
 
 mod capture;
+// Long capture is stubbed on macOS (`scroll_capture_mac.rs`): the pipeline below still
+// compiles, so the next upstream sync keeps type-checking it, but it has no live caller yet.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) mod document_api;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod document_export;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod document_ocr;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod document_pixels;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod document_save;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod document_store;
+mod frame;
+// Long capture drives Win32 window regions and scroll hooks; macOS gets a stub with
+// the same commands until an AppKit implementation lands (see scroll_capture_mac.rs).
+#[cfg(windows)]
+#[path = "scroll_capture.rs"]
+pub(crate) mod scroll_capture;
+#[cfg(target_os = "macos")]
+#[path = "scroll_capture_mac.rs"]
+pub(crate) mod scroll_capture;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod scroll_match;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod scroll_samples;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod scroll_static;
+// These integration tests drive Win32 activation and capture internals only.
+#[cfg(all(test, windows))]
+mod flash_tests;
+#[cfg(all(test, windows))]
+mod scroll_desktop_tests;
+#[cfg(all(test, windows))]
+mod scroll_source_tests;
 pub(crate) mod runtime;
 mod session;
+// The system OCR is per-platform: Windows uses WinRT OCR, macOS uses Vision
+// (crate::platform::ocr). Both share the cleanup rules in ocr_text.
 #[cfg(windows)]
 mod ocr;
 #[cfg(target_os = "macos")]
 use crate::platform::ocr;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) mod ocr_text;
 mod ocr_engine;
 pub(crate) mod ocr_resources;
 pub(crate) mod hotkey;
@@ -19,7 +59,6 @@ pub(crate) mod window;
 
 
 use image::GenericImageView;
-use tauri::ipc::Response;
 
 /// Register lightweight state only. Installation enables hotkeys; capture resources load on demand.
 pub(crate) fn init(app: &tauri::AppHandle) {
@@ -46,40 +85,13 @@ pub(crate) fn init(app: &tauri::AppHandle) {
     hotkey::init(app);
 }
 
-/// 打开截图覆盖层；设置页的「立即截图」按钮也走这里。
+/// 打开截图覆盖层；设置页的「立即截图」按钮也走这里。冻结屏幕是阻塞操作，不占 UI 线程。
 #[tauri::command]
-pub fn screenshot_open(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn screenshot_open(app: tauri::AppHandle) -> Result<(), String> {
     runtime::require_enabled()?;
-    window::show_overlay(&app)
-}
-
-/// 抓取屏幕上的一个矩形，返回 PNG 字节。
-///
-/// 走 `ipc::Response` 而不是返回 `Vec<u8>`：后者会被序列化成 JSON 数字数组，
-/// 一张 4K 截图能膨胀到几十 MB；这里直接回二进制。
-#[tauri::command]
-pub async fn screenshot_capture(x: i32, y: i32, width: i32, height: i32) -> Result<Response, String> {
-    runtime::require_enabled()?;
-    if width <= 0 || height <= 0 {
-        return Err("选区宽高必须大于 0".into());
-    }
-    let region = (x, y, x + width, y + height);
-    let png = tauri::async_runtime::spawn_blocking(move || capture::capture_png(region))
+    tauri::async_runtime::spawn_blocking(move || window::show_overlay(&app))
         .await
-        .map_err(|error| format!("抓屏任务失败：{error}"))??;
-    Ok(Response::new(png))
-}
-
-/// 抓取一个矩形并直接放进剪贴板（不经过前端，避免大图来回传）。
-#[tauri::command]
-pub async fn screenshot_copy(x: i32, y: i32, width: i32, height: i32) -> Result<(), String> {
-    if width <= 0 || height <= 0 {
-        return Err("选区宽高必须大于 0".into());
-    }
-    let region = (x, y, x + width, y + height);
-    tauri::async_runtime::spawn_blocking(move || capture::copy_region_to_clipboard(region))
-        .await
-        .map_err(|error| format!("复制任务失败：{error}"))?
+        .map_err(|error| format!("截图任务失败：{error}"))?
 }
 
 /// 把标注合成后的 PNG（base64）放进剪贴板。
@@ -109,39 +121,17 @@ pub async fn screenshot_save_png(png_base64: String) -> Result<String, String> {
 
 /// 把标注合成后的 PNG 写到用户指定的路径（保存弹窗用）。
 #[tauri::command]
-pub async fn screenshot_save_png_to(png_base64: String, path: String) -> Result<String, String> {
+pub async fn screenshot_save_png_to(png_base64: String, path: String, quality: Option<u8>) -> Result<String, String> {
     use base64::Engine as _;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(png_base64.as_bytes())
         .map_err(|error| format!("图片数据无法解码：{error}"))?;
     let target = std::path::PathBuf::from(&path);
-    tauri::async_runtime::spawn_blocking(move || capture::save_image_to(&bytes, &target))
+    tauri::async_runtime::spawn_blocking(move || capture::save_image_to(&bytes, &target, quality))
         .await.map_err(|error| format!("保存任务失败：{error}"))??;
     let target = std::path::PathBuf::from(&path);
     Ok(target.to_string_lossy().into_owned())
 }
-
-/// 抓取一个矩形，返回原始 RGBA：`[宽 u32 LE][高 u32 LE][像素...]`。
-///
-/// 前端拿 `ImageData` 直接贴图，省掉 PNG 解码（4K 图能省 100ms 以上）。
-#[tauri::command]
-pub async fn screenshot_raw(window: tauri::WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Result<Response, String> {
-    runtime::require_enabled()?;
-    if width <= 0 || height <= 0 {
-        return Err("选区宽高必须大于 0".into());
-    }
-    let region = (x, y, x + width, y + height);
-    window::hide_and_settle(window).await?;
-    let (pixels_wide, pixels_high, rgba) = tauri::async_runtime::spawn_blocking(move || capture::capture_rgba_fresh(region))
-        .await
-        .map_err(|error| format!("抓屏任务失败：{error}"))??;
-    let mut payload = Vec::with_capacity(8 + rgba.len());
-    payload.extend_from_slice(&pixels_wide.to_le_bytes());
-    payload.extend_from_slice(&pixels_high.to_le_bytes());
-    payload.extend_from_slice(&rgba);
-    Ok(Response::new(payload))
-}
-
 
 /// 识别 PNG 里的文字（系统自带 OCR，离线）。
 #[tauri::command]
@@ -158,15 +148,6 @@ pub async fn screenshot_ocr(app: tauri::AppHandle, png_base64: String) -> Result
     })
     .await
     .map_err(|error| format!("识别任务失败：{error}"))?
-}
-
-/// 当前可见窗口的矩形（屏幕物理像素，最上层在前），供前端做鼠标吸附。
-#[tauri::command]
-pub async fn screenshot_windows(window: tauri::WebviewWindow) -> Vec<[i32; 4]> {
-    crate::platform::window_rects::visible_window_rects(crate::platform::window::handle(&window).ok())
-        .into_iter()
-        .map(|rect| [rect.left, rect.top, rect.right, rect.bottom])
-        .collect()
 }
 
 /// 调试用：前端把关键动作写进日志，便于定位生命周期问题。
@@ -240,7 +221,6 @@ pub(crate) async fn screenshot_pin_image(
     app: tauri::AppHandle,
     png_base64: String,
     origin: Option<PinOrigin>,
-    translation: Option<bool>,
     recognition: Option<bool>,
     window: tauri::WebviewWindow,
 ) -> Result<String, String> {
@@ -270,10 +250,8 @@ pub(crate) async fn screenshot_pin_image(
     let label = format!("pinned-image-{stamp}");
     // URL 只带 window=pinned-image 一个参数（见 window.rs：查询串带额外参数会被资产解析丢掉）；
     // 图片路径存进托管状态，贴图窗口用 screenshot_pinned_src 取。
-    let is_translation = translation.unwrap_or(false);
-    let is_document = is_translation || recognition.unwrap_or(false);
-    let url = if is_translation { "index.html?window=screenshot-translation" }
-        else if is_document { "index.html?window=screenshot-ocr" } else { "index.html?window=pinned-image" };
+    let is_ocr = recognition.unwrap_or(false);
+    let url = if is_ocr { "index.html?window=screenshot-ocr" } else { "index.html?window=pinned-image" };
     // PNG 的像素是物理像素（抓屏时乘过 DPI），而 WebviewWindow 的 inner_size 收的是
     // 逻辑像素。不除 scale_factor 的话，150% 缩放屏上贴图会凭空放大 1.5 倍——
     // 用户说的「框选多大贴上去就大一圈」。除回去才能 1:1 还原框选区域。
@@ -287,12 +265,12 @@ pub(crate) async fn screenshot_pin_image(
     // 窗口比图片大一圈透明边距，用来画 PixPin 那种图片「外侧」光晕；
     // 图片本身仍是框选的原始 1:1 尺寸，视觉大小不变。
     let glow = 8.0;
-    let width = if is_document { 1080.0_f64.min(max_w) } else { (logical_w * fit).max(1.0) + glow * 2.0 };
-    let height = if is_document { 720.0_f64.min(max_h) } else { (logical_h * fit).max(1.0) + glow * 2.0 };
+    let width = if is_ocr { 1080.0_f64.min(max_w) } else { (logical_w * fit).max(1.0) + glow * 2.0 };
+    let height = if is_ocr { 720.0_f64.min(max_h) } else { (logical_h * fit).max(1.0) + glow * 2.0 };
     // 贴图必须钉在框选的那个位置：origin 是框选区左上角的逻辑坐标；
     // builder.position 也收逻辑坐标（内部按 DPI 换算成物理位置）。
     // 窗口外扩了 glow，左上角要相应上移/左移，图片才正好落在框选位置。
-    let physical_origin = if is_document {
+    let physical_origin = if is_ocr {
         monitor.as_ref().map(|monitor| (
             monitor.position().x as f64 + (monitor.size().width as f64 - width * scale_factor) / 2.0,
             monitor.position().y as f64 + (monitor.size().height as f64 - height * scale_factor) / 2.0,
@@ -320,12 +298,12 @@ pub(crate) async fn screenshot_pin_image(
             .title("Fly Island")
             .inner_size(width, height)
             .decorations(false)
-            .transparent(!is_document)
+            .transparent(!is_ocr)
             .always_on_top(true)
             .skip_taskbar(true)
-            .resizable(is_document)
-            // 光晕改由前端 CSS 画（失焦黑晕/聚焦蓝晕可切换），窗口阴影关掉避免重复。
-            .shadow(false)
+            .resizable(is_ocr)
+            // 贴图光晕由前端 CSS 画，阴影关掉避免重复；提取文字结果窗口保留系统阴影。
+            .shadow(is_ocr)
             // 先隐藏，等前端图片加载完再 show，避免「空白窗口闪一下再出图」。
             .visible(false);
     let builder = if physical_origin.is_none() { builder.center() } else { builder };
@@ -413,8 +391,6 @@ pub(crate) async fn screenshot_pin_menu(
         .map_err(|error| format!("菜单创建失败：{error}"))?;
     let save = MenuItem::with_id(&app, "pin:save", if en { "Save image" } else { "保存图像" }, true, None::<&str>)
         .map_err(|error| format!("菜单创建失败：{error}"))?;
-    let translate = MenuItem::with_id(&app, "pin:translate", if en { "Translate (Ctrl+Q)" } else { "翻译 (Ctrl+Q)" }, true, None::<&str>)
-        .map_err(|error| format!("菜单创建失败：{error}"))?;
     let sep1 = PredefinedMenuItem::separator(&app).map_err(|error| format!("菜单创建失败：{error}"))?;
     let shadow_item = CheckMenuItem::with_id(&app, "pin:shadow", if en { "Window shadow" } else { "窗口阴影" }, true, shadow, None::<&str>)
         .map_err(|error| format!("菜单创建失败：{error}"))?;
@@ -426,7 +402,7 @@ pub(crate) async fn screenshot_pin_menu(
     let destroy = MenuItem::with_id(&app, "pin:destroy", if en { "Destroy" } else { "销毁" }, true, None::<&str>)
         .map_err(|error| format!("菜单创建失败：{error}"))?;
     let menu = Menu::with_items(&app, &[
-        &text, &recognize, &translate, &copy, &save, &sep1, &shadow_item, &topmost_item, &sep2, &close, &destroy,
+        &text, &recognize, &copy, &save, &sep1, &shadow_item, &topmost_item, &sep2, &close, &destroy,
     ]).map_err(|error| format!("菜单创建失败：{error}"))?;
     // 菜单对象必须保活到点击完成，存进托管状态（新菜单会替掉旧的）。
     let state = app.state::<std::sync::Mutex<Option<(String, tauri::menu::Menu<tauri::Wry>)>>>();
@@ -481,7 +457,7 @@ pub(crate) async fn screenshot_pin_save_image(app: tauri::AppHandle, label: Stri
     let path = pinned_path(&app, &label)?;
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&path).map_err(|error| format!("读取贴图失败：{error}"))?;
-        capture::save_image_to(&bytes, std::path::Path::new(&target))
+        capture::save_image_to(&bytes, std::path::Path::new(&target), None)
     })
     .await
     .map_err(|error| format!("保存任务失败：{error}"))?
@@ -498,6 +474,11 @@ pub(crate) async fn screenshot_pin_ocr_lines(app: tauri::AppHandle, label: Strin
         let bytes = std::fs::read(&path).map_err(|error| format!("读取贴图文件失败：{error}"))?;
         // 小图上的字太小、OCR 识别不全：放大到至少 2 倍再识别，坐标最后按比例缩回。
         let (source, zoom) = match image::load_from_memory(&bytes) {
+            Ok(img) if img.height() > 2048 => {
+                let lines = document_ocr::recognize_bitmap(&img.into_rgba8(), dir.as_deref())
+                    .map_err(|error| format!("文字识别失败：{error}"))?;
+                return Ok((lines, 1));
+            }
             Ok(img) if img.width() < 1000 => {
                 let (w, h) = img.dimensions();
                 let big = img.resize_exact(w * 2, h * 2, image::imageops::FilterType::Lanczos3);
@@ -577,14 +558,10 @@ macro_rules! tauri_commands {
         $next!([$($done)*
             crate::screenshot::ocr_resources::screenshot_ocr_installed,
             crate::screenshot::ocr_resources::install_screenshot_ocr,
-            crate::screenshot::screenshot_capture,
-            crate::screenshot::screenshot_raw,
-            crate::screenshot::screenshot_copy,
             crate::screenshot::screenshot_copy_png,
             crate::screenshot::screenshot_save_png,
             crate::screenshot::screenshot_save_png_to,
             crate::screenshot::screenshot_pin_image,
-            crate::screenshot::screenshot_pin_translate,
             crate::screenshot::screenshot_pin_close,
             crate::screenshot::screenshot_pin_destroy,
             crate::screenshot::screenshot_pinned_src,
@@ -597,13 +574,22 @@ macro_rules! tauri_commands {
             crate::screenshot::screenshot_pin_reveal,
             crate::screenshot::screenshot_ocr,
             crate::screenshot::screenshot_ocr_lines,
-            crate::screenshot::screenshot_windows,
             crate::screenshot::screenshot_fonts,
             crate::screenshot::screenshot_trace,
             crate::screenshot::screenshot_open,
-            crate::screenshot::window::screenshot_window_rect,
+            crate::screenshot::scroll_capture::screenshot_scroll_start,
+            crate::screenshot::scroll_capture::screenshot_scroll_control,
+            crate::screenshot::document_api::screenshot_document_info,
+            crate::screenshot::document_api::screenshot_document_image,
+            crate::screenshot::document_api::screenshot_document_export,
+            crate::screenshot::document_api::screenshot_document_save,
+            crate::screenshot::document_api::screenshot_document_copy,
+            crate::screenshot::document_api::screenshot_document_ocr,
+            crate::screenshot::document_api::screenshot_document_pin,
+            crate::screenshot::window::screenshot_frame,
             crate::screenshot::window::screenshot_activate,
             crate::screenshot::window::screenshot_dismiss,
+            crate::screenshot::window::screenshot_failed,
             crate::screenshot::window::screenshot_close,
             crate::screenshot::hotkey::set_screenshot_shortcut,
             crate::screenshot::runtime::configure_screenshot_plugin,
@@ -615,17 +601,10 @@ macro_rules! tauri_commands {
 }
 pub(crate) use tauri_commands;
 
-#[tauri::command]
-pub(crate) async fn screenshot_pin_translate(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
-    use base64::Engine as _;
-    let path = pinned_path(&app, window.label())?;
-    let bytes = std::fs::read(path).map_err(|error| format!("读取贴图失败：{error}"))?;
-    screenshot_pin_image(app, base64::engine::general_purpose::STANDARD.encode(bytes), None, Some(true), None, window).await
-}
-
 /// Also runs for Alt+F4 / OS destruction, not only the explicit Close button.
 pub(crate) fn cleanup_pin(app: &tauri::AppHandle, label: &str) {
     use tauri::Manager;
+    scroll_capture::destroyed(label);
     if !label.starts_with("pinned-image-") { return; }
     if let Ok(mut entries) = app.state::<std::sync::Mutex<std::collections::HashMap<String, String>>>().lock() {
         if let Some(path) = entries.remove(label) { let _ = std::fs::remove_file(path); }

@@ -1,9 +1,9 @@
 /* One row above the session list with each provider's quota rings. Its height is part of the Agent
    page's chrome in getAgentPageExpandedHeight (windows/island/layout.ts, AGENT_USAGE_HEIGHT:
-   22 plus 6 below): keep the two in step. */
+   24 plus 6 below): keep the two in step. */
 .agent-quota {
   flex: none;
-  height: 22px;
+  height: 24px;
   margin: 0 6px 6px;
   display: flex;
   align-items: center;
@@ -24,7 +24,7 @@
   border-radius: 6px;
   color: var(--text-3);
   font-size: calc(12px * var(--island-font-scale, 1));
-  font-weight: 600;
+  font-weight: var(--island-text-weight-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   outline: none;
@@ -88,8 +88,8 @@
 
 .quota-rings {
   position: relative;
-  width: var(--quota-size, 22px);
-  height: var(--quota-size, 22px);
+  width: var(--quota-size, 24px);
+  height: var(--quota-size, 24px);
   flex: none;
   display: block;
   overflow: visible;
@@ -103,13 +103,10 @@
   place-items: center;
   pointer-events: none;
 }
-.island-hover-card__anchor.quota-rings__half {
+.island-hover-card__anchor.quota-rings__hover {
   position: absolute;
-  inset-inline: 0;
-  height: 50%;
+  inset: 0;
 }
-.quota-rings__half--top { top: 0; }
-.quota-rings__half--bottom { bottom: 0; }
 .quota-rings__target {
   width: 100%;
   height: 100%;

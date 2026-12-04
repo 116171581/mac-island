@@ -15,14 +15,13 @@ import type { WeChatRemindersController } from "../../features/messages/wechat/W
 import type { TelegramNotificationsController } from "../../features/messages/telegram/useTelegramNotifications";
 import { useTranslation } from "../../i18n";
 import type { IslandFeatures } from "./features";
-import { isPluginPage } from "./features";
 import { IslandCollapsedBar } from "./IslandCollapsedBar";
 import type { BatteryPowerEstimate } from "../../features/battery/powerEstimate";
 import type { BatterySnapshot } from "../../features/battery/snapshot";
 import type { BatteryDisplayMode, BatteryReadoutStyle } from "../../features/battery/preferences";
 import { IslandHeader } from "./IslandHeader";
 import { IslandTooltips } from "./IslandTooltip";
-import type { IslandMode, IslandPage, NativeGlassState } from "./types";
+import type { IslandDragSource, IslandMode, IslandPage, NativeGlassState } from "./types";
 import { useGlassPointer } from "./useGlassPointer";
 import { useIslandPreparing } from "./useIslandPreparing";
 import { useMotionLayer } from "./useMotionLayer";
@@ -31,6 +30,7 @@ import { usePageFadeIn } from "./usePageFadeIn";
 import type { LyricsSettings } from "../../features/media/lyrics/useLyrics";
 import type { TodoTimer } from "../../features/todos/timer";
 import type { TodoRotationDisplay } from "./CollapsedTodoContent";
+import type { TodoIconDisplay } from "../../features/todos/icons/todoIconSettings";
 import type { NoticeSize } from "./noticeLayout";
 import "./IslandShell.css";
 import "./IslandPageText.css";
@@ -39,6 +39,7 @@ import "./IslandTuckStyle.css";
 import { useTuckMorph } from "./useTuckMorph";
 import { usePendingOfficeSource } from "../../features/messages/office-im/useOfficeIm";
 import { useWindowDragGesture } from "./useWindowDragGesture";
+import { islandShellClassName } from "./islandShellClassName";
 
 type IslandShellProps = {
   qqMail: MailController;
@@ -61,12 +62,12 @@ type IslandShellProps = {
   tuckStyle: TuckStyle;
   topEdgeShoulders: boolean;
   positionLocked: boolean;
+  expandedCtrlDrag: boolean;
   /** Moved away from its default place by a drag or the margin; a capsule floats without that. */
   isDetached: boolean;
   islandShape?: IslandShape;
   islandCornerShape?: IslandCornerShape;
   showTitle: boolean;
-  /** The collapsed bar's title text (idleText.ts), or null for none. */
   /** The collapsed width changed while collapsed: the shape glides to it (IslandShell.css). */
   widthMoving?: boolean;
   brandText: string | null;
@@ -77,11 +78,13 @@ type IslandShellProps = {
   todoTimer?: TodoTimer | null;
   todoRotation?: TodoRotationDisplay | null;
   collapsedTodoCount: number | null;
+  todoBadge?: TodoIconDisplay | null;
   /** Which of the agent, the lyric line and a todo the collapsed island's text shows, if any. */
   collapsedItem: CollapsedItem | null;
   /** Scrolling over the collapsed island: the next (1) or previous (-1) item for its text. */
   onSwitchCollapsedItem?: (direction: 1 | -1) => void;
   collapsedLyrics?: import("../../features/media/lyrics/lrc").LyricLine[] | null;
+  lyricsPreview?: boolean;
   collapsedLayout: readonly CollapsedSlot[];
   battery?: BatterySnapshot | null;
   batteryEstimate?: BatteryPowerEstimate | null;
@@ -111,7 +114,7 @@ type IslandShellProps = {
   quotaAlert?: QuotaAlert | null;
   batteryAlert?: BatteryAlert | null;
   onOpenPage: (page: IslandPage) => void;
-  onWindowDragStart: () => void;
+  onWindowDragStart: (source?: IslandDragSource) => void;
   onCollapse: () => void;
   onResetPosition: () => void;
   minimizesToTray: boolean;
@@ -156,6 +159,7 @@ export function IslandShell({
   tuckStyle,
   topEdgeShoulders,
   positionLocked,
+  expandedCtrlDrag,
   isDetached,
   islandShape = "notch",
   islandCornerShape = "squircle",
@@ -168,9 +172,11 @@ export function IslandShell({
   todoTimer = null,
   todoRotation = null,
   collapsedTodoCount,
+  todoBadge,
   collapsedItem,
   onSwitchCollapsedItem,
   collapsedLyrics,
+  lyricsPreview,
   collapsedLayout,
   battery,
   batteryEstimate,
@@ -209,56 +215,53 @@ export function IslandShell({
 }: IslandShellProps) {
   const t = useTranslation();
   const isExpanded = mode === "expanded";
+  // Command + drag on the open panel moves the island (the Windows build's Ctrl + drag —
+  // macOS maps Ctrl + click to the right-click menu, so the port uses Command instead). The
+  // capture phase on the island's root lets it win over the page's own gestures while it is
+  // armed, and "外观 → 位置" can switch it off.
+  const contentDrag = useWindowDragGesture(!isExpanded || isTucked || positionLocked || !expandedCtrlDrag, () => onWindowDragStart("ctrl"), true);
   const glass = isGlass(material);
   const isLiquidGlass = material === "liquidGlass";
   const { handleGlassPointerMove, resetGlassPointer } = useGlassPointer(isLiquidGlass);
   const isPreparing = useIslandPreparing(isExpanded);
   const islandRef = useRef<HTMLElement>(null);
-  const wheelSwitches = !isExpanded && !isTucked && !preview && !quotaAlert && !batteryAlert;
+  const wheelSwitches = !isExpanded && !isTucked && !preview && !quotaAlert && !batteryAlert && !lyricsPreview;
   useCollapsedWheelSwitch(islandRef, wheelSwitches ? onSwitchCollapsedItem ?? null : null);
   const tuckMorphClass = useTuckMorph(isTucked, tuckStyle);
   const contentRef = usePageFadeIn<HTMLDivElement>(page, mode);
-  // Command + drag on a blank spot of the open panel moves the island; plain presses stay with
-  // the page below (the same gesture the Windows build documents as Ctrl + drag).
-  const contentDrag = useWindowDragGesture(positionLocked, onWindowDragStart, { requireMeta: true });
   const panelRef = useMotionLayer<HTMLDivElement>(mode, page, expandedHeight);
   const qqNotificationCount = qqNotifications.snapshot.items.length;
   const wechatPending = wechatReminders.snapshot.pending;
   const officePending = usePendingOfficeSource();
-  const className = [
-    "island",
-    `island--${mode}`,
-    `island--${isPluginPage(page) ? "plugin" : page}`,
-    `island--material-${material}`,
-    isPreparing && !isExpanded ? "island--preparing" : "",
-    isDetached || islandShape === "capsule" ? "island--detached" : "island--docked",
-    islandShape === "capsule" ? "island--capsule" : "",
-    isTucked ? "island--tucked" : "",
-    tuckMorphClass,
-    topEdgeShoulders && islandShape !== "capsule" ? "island--shoulders" : "",
-    glass ? `island--glass-${nativeGlassState}` : "",
-    showTitle ? "" : "island--title-hidden",
-    notice && !isExpanded ? "island--notice" : "",
-    widthMoving && !isExpanded ? "island--width-motion" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const className = islandShellClassName({
+    mode, page, material, isPreparing, isExpanded, isDetached, islandShape, isTucked,
+    tuckMorphClass, topEdgeShoulders, glass, nativeGlassState, showTitle, notice, widthMoving,
+  });
   let collapsedLabel = t.island.appName;
   if (showCollapsedText && collapsedItem === "todo") {
     if (todoTimer) collapsedLabel = t.todo.actionOnTask(todoTimer.notified ? t.todo.timeUp : t.todo.countdown, collapsedTaskTitle ?? "");
     else if (collapsedTaskTitle) collapsedLabel = t.messages.collapsedTask(collapsedTaskTitle);
-    else if (collapsedTodoCount !== null) collapsedLabel = t.island.pendingTodos(collapsedTodoCount);
+    else if (collapsedTodoCount !== null) collapsedLabel = collapsedTodoCount === 0 ? t.island.allTodosDone : t.island.pendingTodos(collapsedTodoCount);
   } else if (showCollapsedText && collapsedItem === "agent" && agentSession) {
     collapsedLabel = t.island.agentSession(agentSession.label, agentSession.title);
   } else if (showCollapsedText && collapsedItem === "lyrics") {
     collapsedLabel = t.island.collapsedLyricsLabel;
   }
-
   return (
     <section
       ref={islandRef}
       className={className}
       aria-label={collapsedLabel}
+      onPointerDownCapture={contentDrag.prepareWindowDrag}
+      onPointerMoveCapture={contentDrag.handleWindowDragMove}
+      onPointerUpCapture={contentDrag.cancelWindowDrag}
+      onPointerCancelCapture={contentDrag.cancelWindowDrag}
+      onClickCapture={(event) => {
+        if (!contentDrag.didDragRef.current || event.detail === 0) return;
+        contentDrag.didDragRef.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onClick={(event) => {
         if (isTucked && clickTuckedToOpen) {
           onClickTucked?.();
@@ -323,8 +326,10 @@ export function IslandShell({
             todoTimer={todoTimer}
             todoRotation={todoRotation}
             collapsedTodoCount={collapsedTodoCount}
+            todoBadge={todoBadge}
             collapsedItem={collapsedItem}
             collapsedLyrics={collapsedLyrics}
+            lyricPreviewText={lyricsPreview ? t.settings.lyrics.widthSample : undefined}
             collapsedLayout={collapsedLayout}
             battery={battery}
             batteryEstimate={batteryEstimate}
@@ -355,6 +360,7 @@ export function IslandShell({
             inert={!isExpanded}
           >
             <IslandHeader
+              onDragHeader={isExpanded && !isTucked && !positionLocked ? () => onWindowDragStart("header") : undefined}
               isExpanded={isExpanded && !isTucked}
               page={page}
               features={features}
@@ -377,9 +383,8 @@ export function IslandShell({
               onResetPosition={onResetPosition}
               minimizesToTray={minimizesToTray}
               onMinimize={onMinimize}
-              onWindowDragStart={onWindowDragStart}
             />
-            <div ref={contentRef} className="island__content" {...contentDrag.surfaceProps}>
+            <div ref={contentRef} className="island__content">
               {children}
             </div>
           </div>

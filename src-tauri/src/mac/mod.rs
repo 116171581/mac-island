@@ -47,6 +47,7 @@ pub(crate) mod shell_open;
 pub(crate) mod std_handle;
 pub(crate) mod task_switcher;
 pub(crate) mod taskbar_edge;
+pub(crate) mod tree_watch;
 pub(crate) mod uia_tabs;
 pub(crate) mod vibrancy;
 pub(crate) mod window;

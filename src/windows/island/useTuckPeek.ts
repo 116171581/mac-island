@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listenIslandHover } from "./api";
 import { isEditingText } from "./useHoverExpand";
+import { isIslandPickerOpen } from "../../lib/islandPicker";
+import { isIslandHeld } from "./islandHold";
 
 // Grace period before a peeking island slides back, so brushing past the edge or a
 // cursor that slips off for a moment does not make it bounce.
@@ -12,12 +14,21 @@ const PEEK_RETRACT_DELAY_MS = 300;
  */
 export function useTuckPeek(isPeeking: boolean, onRetract: () => void, delayMs: number = PEEK_RETRACT_DELAY_MS) {
   const [isHovering, setIsHovering] = useState(false);
+  const hoveringRef = useRef(false);
+  const peekingRef = useRef(isPeeking);
+  useLayoutEffect(() => {
+    peekingRef.current = isPeeking;
+    if (isPeeking) setIsHovering(hoveringRef.current);
+  }, [isPeeking]);
 
   useEffect(() => {
     let didCancel = false;
     let unlisten: (() => void) | null = null;
 
-    void listenIslandHover(setIsHovering)
+    void listenIslandHover((inside) => {
+      hoveringRef.current = inside;
+      if (peekingRef.current) setIsHovering(inside);
+    })
       .then((nextUnlisten) => {
         if (didCancel) nextUnlisten();
         else unlisten = nextUnlisten;
@@ -34,6 +45,10 @@ export function useTuckPeek(isPeeking: boolean, onRetract: () => void, delayMs: 
 
   const [isPressing, setIsPressing] = useState(false);
   useEffect(() => {
+    if (!isPeeking) {
+      setIsPressing(false);
+      return;
+    }
     const press = () => setIsPressing(true);
     const release = () => setIsPressing(false);
     window.addEventListener("pointerdown", press, true);
@@ -46,13 +61,13 @@ export function useTuckPeek(isPeeking: boolean, onRetract: () => void, delayMs: 
       window.removeEventListener("pointercancel", release, true);
       window.removeEventListener("blur", release);
     };
-  }, []);
+  }, [isPeeking]);
 
   useEffect(() => {
     if (!isPeeking || isHovering || isPressing) return;
     let timer: number | undefined;
     const retract = () => {
-      if (isEditingText()) {
+      if (isEditingText() || isIslandPickerOpen() || isIslandHeld()) {
         timer = window.setTimeout(retract, Math.max(delayMs, 200));
         return;
       }

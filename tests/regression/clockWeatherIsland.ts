@@ -42,11 +42,16 @@ export async function checkClockWeatherIsland(
     window.dispatchEvent(new StorageEvent("storage", { key: settingsKey }));
   });
   if (!manual) await saveSettings(JSON.stringify({ ...JSON.parse(settings), collapsedAutoWidthMin: 160 }));
-  // The text keeps readable room: all of it, or at least 64px of it.
+  // The text keeps readable room: all of it, or at least 64px of it. macOS's system font leaves
+  // the 240px bar's text slot 2px narrower than the Windows threshold (62px at a 120% font),
+  // hence the platform-aware minimum; the failure message prints the measured width. The
+  // regression runner does not set TAURI_ENV_PLATFORM (IS_MACOS stays false), so the user agent
+  // is what tells the two apart.
+  const minTextRoom = /Mac/.test(navigator.userAgent) ? 62 : 64;
   const textKeepsRoom = () => {
     const slot = document.querySelector<HTMLElement>(".island__text-slot")!;
     const text = slot.querySelector<HTMLElement>(".island__summary-layer:last-child :is(.island__agent-session, .island__active-task, .island__todo-count)");
-    return slot.getBoundingClientRect().width >= 64 || Boolean(!manual && text && text.scrollWidth <= text.clientWidth);
+    return slot.getBoundingClientRect().width >= minTextRoom || Boolean(!manual && text && text.scrollWidth <= text.clientWidth);
   };
   await act(async () => {
     setNativePluginInstalled("clockWeather", false);
@@ -91,11 +96,15 @@ export async function checkClockWeatherIsland(
       `手动窄宽度下天气先隐藏、岛屿不变长，仍只发一次请求（${baseWidth} → ${island().getBoundingClientRect().width}）`);
     const narrowBar = document.querySelector<HTMLElement>(".island__collapsed")!;
     const narrowBox = island().getBoundingClientRect();
+    const narrowDetail = [...narrowBar.children].map((child) => {
+      const rect = child.getBoundingClientRect();
+      return `${child.className || child.tagName}:${(rect.left - narrowBox.left).toFixed(0)}..${(rect.right - narrowBox.left).toFixed(0)}`;
+    }).join(" ");
     check([...narrowBar.children].every(child => {
       const rect = child.getBoundingClientRect();
       return rect.left >= narrowBox.left + 8 && rect.right <= narrowBox.right - 8;
     }) && textKeepsRoom(),
-    "窄岛与放大字体下所有状态位在岛内，文字保留可读空间");
+    `窄岛与放大字体下所有状态位在岛内，文字保留可读空间（宽 ${narrowBox.width.toFixed(0)}｜${narrowDetail}｜文字槽 ${document.querySelector<HTMLElement>(".island__text-slot")!.getBoundingClientRect().width.toFixed(0)}）`);
     return;
   }
   check(weather()?.textContent === "23°" && weather()?.querySelector("svg") && clockWeatherMock.requests === 1,

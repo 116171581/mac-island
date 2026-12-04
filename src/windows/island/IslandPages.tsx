@@ -1,5 +1,5 @@
 import type { SessionRemoval } from "../../features/agent-status/useHiddenSessions";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { MessagesPanel } from "../../features/messages/Messages";
 import type { useQQNotifications } from "../../features/messages/qq-notifications/QQNotifications";
 import type { useWeChatReminders } from "../../features/messages/wechat/WeChatReminders";
@@ -24,10 +24,8 @@ import { ClipboardHistoryPanel } from "../../features/clipboard/ClipboardHistory
 import type { useClipboardHistory } from "../../features/clipboard/useClipboardHistory";
 import { MusicPlayerPanel } from "../../features/media/MusicPlayerPanel";
 import type { useMediaState } from "../../features/media/useMediaState";
-import { DeviceDashboard } from "../../features/device-battery/DeviceDashboard";
-import { EyeCareIslandPanel } from "../../features/eye-care/EyeCareIslandPanel";
-import { PluginPanel } from "../../features/plugins/PluginPanel";
 import { FileShelfPanel } from "../../features/file-shelf/FileShelfPanel";
+import { NotificationHistoryPanel } from "../../features/notification-capture/NotificationHistoryPanel";
 import type { useFileShelf } from "../../features/file-shelf/useFileShelf";
 import { getTodoScrollStartRows } from "./layout";
 import { isPageEnabled, isPluginPage, pluginIdOfPage } from "./features";
@@ -35,6 +33,11 @@ import type { useIslandAgentAlerts } from "./useIslandAgentAlerts";
 import type { useIslandFeatures } from "./useIslandFeatures";
 import type { useIslandNavigation } from "./useIslandNavigation";
 import type { useMessageView } from "./useMessageView";
+
+const DeviceDashboard = lazy(() => import("../../features/device-battery/DeviceDashboard").then(({ DeviceDashboard }) => ({ default: DeviceDashboard })));
+const EyeCareIslandPanel = lazy(() => import("../../features/eye-care/EyeCareIslandPanel").then(({ EyeCareIslandPanel }) => ({ default: EyeCareIslandPanel })));
+const OffWorkCountdownPanel = lazy(() => import("../../features/off-work-countdown/OffWorkCountdownPanel").then(({ OffWorkCountdownPanel }) => ({ default: OffWorkCountdownPanel })));
+const PluginPanel = lazy(() => import("../../features/plugins/PluginPanel").then(({ PluginPanel }) => ({ default: PluginPanel })));
 
 type MessageView = ReturnType<typeof useMessageView>;
 type AgentAlerts = ReturnType<typeof useIslandAgentAlerts>;
@@ -67,6 +70,8 @@ type IslandPagesProps = {
   alertedSession: AgentAlerts["alertedSession"];
   agentApprovals: AgentAlerts["approvals"];
   agentUsages: AgentUsages;
+  /** The measured height of the visible Agent sessions and their group headings. */
+  onAgentListHeight: (height: number | null) => void;
   fileShelf: ReturnType<typeof useFileShelf>;
   isShelfDropping: boolean;
   notebookProps: ReturnType<typeof useTodos>["notebookProps"];
@@ -99,11 +104,21 @@ export function IslandPages({
   alertedSession,
   agentApprovals,
   agentUsages,
+  onAgentListHeight,
   fileShelf,
   isShelfDropping,
   notebookProps,
 }: IslandPagesProps): ReactNode {
-  const { mediaState, isMediaTrackChanging, mediaCommandError, runMediaCommand, seekTo, calibrate } = media;
+  const {
+    mediaState,
+    isMediaTrackChanging,
+    mediaCommandError,
+    runMediaCommand,
+    seekTo,
+    calibrate,
+    setVolume,
+    setPlayMode,
+  } = media;
   const {
     clipboardHistory,
     copyClipboardHistoryItem,
@@ -113,7 +128,8 @@ export function IslandPages({
     deleteClipboardHistoryItems,
   } = clipboard;
   return (
-    <>
+    <Suspense fallback={null}>
+      {page === "history" && <NotificationHistoryPanel />}
       {page === "settings" && (
         <div className="island-settings">
           <SettingsPanel
@@ -134,6 +150,7 @@ export function IslandPages({
       )}
       {page === "music" && (
         <MusicPlayerPanel
+          isOpen={mode === "expanded"}
           mediaState={mediaState}
           isTrackChanging={isMediaTrackChanging}
           commandError={mediaCommandError}
@@ -143,7 +160,14 @@ export function IslandPages({
           onPrevious={() => void runMediaCommand("media_previous")}
           onSeek={(positionMs) => void seekTo(positionMs)}
           onCalibrate={calibrate}
+          onSetVolume={setVolume}
+          onSetPlayMode={(playMode) => void setPlayMode(playMode)}
           lyricsSettings={settings}
+          pageStyle={settings.musicPageStyle}
+          onTogglePageStyle={() => onSettingsChange((current) => ({
+            ...current,
+            musicPageStyle: current.musicPageStyle === "vinyl" ? "classic" : "vinyl",
+          }))}
         />
       )}
       {page === "clipboard" && (
@@ -157,15 +181,16 @@ export function IslandPages({
           onDeleteItems={deleteClipboardHistoryItems}
         />
       )}
-      {page === "agents" && <AgentSessionsPanel sessions={agentSessions} view={settings.agentSessionView} sort={settings.agentSessionSort} group={settings.agentSessionGroup} archiveMotion={settings.agentArchiveMotion} cardEffects={settings.agentCardEffects} hostDisplay={settings.agentHostDisplay} showElapsed={settings.agentShowElapsed} showModel={settings.agentShowModel} showActivity={settings.agentShowActivity} unseen={unseenAgentSessions} removal={agentRemoval} reveal={alertedSession} showUsage={settings.agentShowUsage} usages={agentUsages} approvals={agentApprovals} />}
+      {page === "agents" && <AgentSessionsPanel isOpen={mode === "expanded"} sessions={agentSessions} view={settings.agentSessionView} sort={settings.agentSessionSort} group={settings.agentSessionGroup} archiveMotion={settings.agentArchiveMotion} cardEffects={settings.agentCardEffects} hostDisplay={settings.agentHostDisplay} showElapsed={settings.agentShowElapsed} showModel={settings.agentShowModel} showActivity={settings.agentShowActivity} unseen={unseenAgentSessions} removal={agentRemoval} reveal={alertedSession} showUsage={settings.agentShowUsage} usages={agentUsages} approvals={agentApprovals} maxVisibleRows={settings.agentVisibleRows} onListHeightChange={onAgentListHeight} />}
       {page === "translation" && <TranslationPanel isOpen={mode === "expanded"} onOpenSettings={() => openSettingsWindow("translation")} />}
       {page === "battery" && battery && <BatteryPanel snapshot={battery} estimate={batteryEstimate} history={settings.batteryHistoryEnabled ? batteryHistory : null} />}
       {page === "shelf" && <FileShelfPanel shelf={fileShelf} isDropTarget={isShelfDropping} revealOnDoubleClick={settings.shelfDoubleClick === "reveal"} />}
       {page === "plugin:device-battery"
         ? mode === "expanded" && isPageEnabled(page, features) && <DeviceDashboard onOpenSettings={() => openSettingsWindow("devices")} />
         : page === "plugin:eye-care"
-          ? isPageEnabled(page, features) && <EyeCareIslandPanel />
+          ? isPageEnabled(page, features) && <EyeCareIslandPanel isOpen={mode === "expanded"} />
           : isPluginPage(page) && <PluginPanel key={page} pluginId={pluginIdOfPage(page)} />}
+      {page === "offWorkCountdown" && <OffWorkCountdownPanel isOpen={mode === "expanded"} />}
       {page === "todo" && (
         <TodoNotebook
           {...notebookProps}
@@ -173,6 +198,6 @@ export function IslandPages({
           scrollStartRows={getTodoScrollStartRows(settings.maxPanelHeight)}
         />
       )}
-    </>
+    </Suspense>
   );
 }

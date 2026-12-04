@@ -280,7 +280,7 @@ fn candidate(observation: *mut AnyObject) -> Option<String> {
     }
     // SAFETY: `VNRecognizedText` answers `string` with the recognized text as an NSString.
     let recognized: *mut AnyObject = unsafe { objc2::msg_send![best, string] };
-    let text = objc::string_from(recognized)?.trim().to_string();
+    let text = crate::screenshot::ocr_text::normalize_ocr_line(objc::string_from(recognized)?.trim());
     if text.is_empty() {
         None
     } else {

@@ -4,7 +4,7 @@
 use std::{thread, time::Duration};
 
 use super::audio::{read_master_volume, read_system_audio_peak, AUDIO_ACTIVE_THRESHOLD};
-pub(super) use super::state::{AudioLevel, MediaCommand, MediaSessionInfo, MediaState};
+pub(super) use super::state::{AudioLevel, MediaCommand, MediaSessionInfo, MediaState, PlayModeRejections};
 use super::timeline::{self, TimelineSample};
 use crate::platform::media_remote::{
     self, NowPlaying, COMMAND_ADVANCE_REPEAT, COMMAND_ADVANCE_SHUFFLE, COMMAND_NEXT_TRACK,
@@ -272,6 +272,67 @@ pub(crate) fn run_command(command: MediaCommand, target: Option<String>) -> Resu
         return Err("The media source did not accept the command.".to_string());
     }
     read_state(target.as_deref())
+}
+
+/// Applies the play mode the music page's menu asked for. MediaRemote only offers the
+/// "advance" commands for shuffle and repeat, so the state is read back and advanced until it
+/// matches (at most three times); a field that never matches is reported as rejected.
+pub(crate) fn set_play_mode(
+    target: String,
+    shuffle: Option<bool>,
+    repeat: Option<String>,
+) -> Result<PlayModeRejections, String> {
+    let target = Some(target);
+    let before = read_state(target.as_deref())?;
+    if !before.available {
+        return Err("No media is currently playing.".to_string());
+    }
+    let repeat = match repeat.as_deref() {
+        None => None,
+        Some("none") => Some("none"),
+        Some("list") => Some("list"),
+        Some("track") => Some("track"),
+        Some(_) => return Err("Invalid repeat mode.".to_string()),
+    };
+    let mut rejections = PlayModeRejections::default();
+    let mut state = before;
+    if let Some(desired) = shuffle {
+        let mut applied = state.shuffle_active == Some(desired);
+        for _ in 0..3 {
+            if applied {
+                break;
+            }
+            if !state.can_shuffle {
+                break;
+            }
+            let bundle = current_bundle_id();
+            if !dispatch(MediaCommand::ToggleShuffle, bundle.as_deref(), target.as_deref(), &state) {
+                break;
+            }
+            state = read_state(target.as_deref())?;
+            applied = state.shuffle_active == Some(desired);
+        }
+        rejections.shuffle_rejected = !applied;
+    }
+    if let Some(desired) = repeat {
+        let mut applied = state.repeat_mode == desired;
+        for _ in 0..3 {
+            if applied {
+                break;
+            }
+            if !state.can_repeat {
+                break;
+            }
+            let bundle = current_bundle_id();
+            if !dispatch(MediaCommand::CycleRepeat, bundle.as_deref(), target.as_deref(), &state) {
+                break;
+            }
+            state = read_state(target.as_deref())?;
+            applied = state.repeat_mode == desired;
+        }
+        rejections.repeat_rejected = !applied;
+    }
+    Ok(rejections)
 }
 
 /// A global shortcut only addresses an existing media session, and does nothing

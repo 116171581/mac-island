@@ -19,6 +19,12 @@ export type PluginPageInfo = {
   note: boolean;
   /** Something worth a look (a break due, a low battery): a dot on the page's button. */
   attention: boolean;
+  /**
+   * Attention without a deadline: the plugin wants the island, not a full-screen window (Eye
+   * Care's break time). The island opens on this page and stays until the plugin's actions
+   * clear it; a row that counts down or up keeps the page quiet and brings a window instead.
+   */
+  islandAlert: boolean;
 };
 
 /** Which modules are switched on; an off module is hidden on the island. */
@@ -41,11 +47,15 @@ export type IslandFeatures = {
   /** Translation is on and set to open as an island page rather than its own window. */
   translation: boolean;
   battery?: boolean;
+  /** The off-work countdown plugin is installed and switched on. */
+  offWorkCountdown?: boolean;
+  /** Notification capture is on; shows the history page. */
+  history?: boolean;
   /** Installed, enabled plugins that bring a page of their own. */
   pluginPages?: readonly PluginPageInfo[];
 };
 
-const PAGE_ORDER: BuiltinPage[] = ["todo", "music", "clipboard", "shelf", "qq", "agents", "translation", "battery"];
+const PAGE_ORDER: BuiltinPage[] = ["todo", "music", "clipboard", "shelf", "qq", "agents", "translation", "battery", "offWorkCountdown", "history"];
 
 /** The page id of a plugin's page; the plugin id is namespaced so it can never meet a built-in. */
 export function pluginPageId(id: string): PluginPage {
@@ -68,21 +78,26 @@ export function pluginPagesFrom(installed: Record<string, InstalledPlugin>, live
     .map((plugin) => {
       const panel = live[plugin.manifest.id]?.panel;
       const icon = plugin.manifest.panel?.icon ?? "";
+      const rows = panel?.rows ?? [];
+      const attention = panel?.attention === true;
       return {
         page: pluginPageId(plugin.manifest.id),
         id: plugin.manifest.id,
         name: plugin.manifest.name,
         icon: isPluginPanelIcon(icon) ? icon : "puzzle",
-        rows: panel?.rows.length ?? 0,
+        rows: rows.length,
         actions: islandPanelActions(panel).length,
         note: panel ? Boolean(panel.note) : true,
-        attention: panel?.attention === true,
+        attention,
+        islandAlert: attention && rows.length > 0
+          && rows.every((row) => row.countdownTo === null && row.countUpFrom == null),
       };
     });
 }
 
 export function isPageEnabled(page: IslandPage, features: IslandFeatures): boolean {
   if (page === "settings") return true;
+  if (page === "history") return features.history === true;
   if (isPluginPage(page)) return features.pluginPages?.some((info) => info.page === page) ?? false;
   return page === "qq"
     ? features.qq || features.wechat || features.qqMail || features.telegram === true || features.dingtalk === true || features.feishu === true || features.wecom === true

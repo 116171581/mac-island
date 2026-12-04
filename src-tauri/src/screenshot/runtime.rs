@@ -16,24 +16,30 @@ pub(crate) fn enabled() -> bool { ENABLED.load(Ordering::Acquire) }
 pub(crate) fn require_enabled() -> Result<(), String> {
     if enabled() { Ok(()) } else { Err("请先在设置 → 插件中安装并启用截图。".into()) }
 }
+/// Long capture drives Win32 window regions and a scroll hook; macOS answers with a stub
+/// (`scroll_capture_mac.rs`) and reports the mode as unavailable.
+const SCROLL_SUPPORTED: bool = cfg!(windows);
 fn require_available(mode: CaptureMode) -> Result<(), String> {
     match mode {
         CaptureMode::Screenshot => Ok(()),
-        CaptureMode::Scroll => Err("长截图开发中。".into()),
+        CaptureMode::Scroll if SCROLL_SUPPORTED => Ok(()),
+        CaptureMode::Scroll => Err("长截图暂不支持 macOS（Long capture is not supported on macOS yet）。".into()),
         CaptureMode::Recording => Err("录屏开发中。".into()),
     }
 }
 
 #[tauri::command]
 pub(crate) fn screenshot_capabilities() -> CaptureCapabilities {
-    CaptureCapabilities { version: 1, screenshot: true, scroll: false, recording: false }
+    CaptureCapabilities { version: 1, screenshot: true, scroll: SCROLL_SUPPORTED, recording: false }
 }
 
 #[tauri::command]
-pub(crate) fn screenshot_start_task(app: AppHandle, mode: CaptureMode) -> Result<(), String> {
+pub(crate) async fn screenshot_start_task(app: AppHandle, mode: CaptureMode) -> Result<(), String> {
     require_available(mode)?;
     require_enabled()?;
-    super::window::show_overlay(&app)
+    tauri::async_runtime::spawn_blocking(move || super::window::show_overlay(&app))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -44,8 +50,12 @@ pub(crate) async fn configure_screenshot_plugin(app: AppHandle, enabled: bool, s
     let registered = tauri::async_runtime::spawn_blocking(move || super::hotkey::set_shortcut(shortcut))
         .await.map_err(|error| error.to_string())??;
     ENABLED.store(enabled, Ordering::Release);
-    if !enabled {
+    if enabled {
+        super::window::prewarm(&app);
+    } else {
         super::window::shutdown(&app).await?;
+        // Drop the persistent capture device with the plugin so a disabled screenshot
+        // feature costs nothing while the app keeps running.
         super::capture::release();
         super::ocr_engine::release();
     }
@@ -56,12 +66,14 @@ pub(crate) async fn configure_screenshot_plugin(app: AppHandle, enabled: bool, s
 mod tests {
     use super::*;
     #[test]
-    fn future_modes_are_advertised_but_cannot_start() {
+    fn screenshots_and_scroll_capture_are_available() {
         let caps = screenshot_capabilities();
-        assert!(caps.screenshot && !caps.scroll && !caps.recording);
+        assert!(caps.screenshot);
+        assert_eq!(caps.scroll, cfg!(windows), "long capture follows the platform support flag");
+        assert!(!caps.recording);
         assert_eq!(caps.version, 1);
         assert!(require_available(CaptureMode::Screenshot).is_ok());
-        assert!(require_available(CaptureMode::Scroll).unwrap_err().contains("开发中"));
+        assert_eq!(require_available(CaptureMode::Scroll).is_ok(), cfg!(windows));
         assert!(require_available(CaptureMode::Recording).unwrap_err().contains("开发中"));
     }
 }

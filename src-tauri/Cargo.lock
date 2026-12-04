@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "fly-island"
-version = "3.4.3"
+version = "3.6.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -1296,6 +1296,7 @@ dependencies = [
  "keyring",
  "keyring-core",
  "mailparse",
+ "minisign-verify",
  "native-tls",
  "ndarray",
  "objc2",
@@ -1303,6 +1304,7 @@ dependencies = [
  "objc2-foundation",
  "ort",
  "plist",
+ "png 0.18.1",
  "pollster",
  "regex",
  "reqwest",
@@ -1319,6 +1321,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tokio",
+ "webview2-com",
  "window-vibrancy",
  "windows",
  "windows-future",

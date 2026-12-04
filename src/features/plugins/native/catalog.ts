@@ -3,7 +3,7 @@
 
 import marketPackageIds from "../../../../plugins/market-packages.json" with { type: "json" };
 
-export type NativePluginId = "dingtalk" | "feishu" | "wecom" | "telegram" | "cursor" | "kimiCode" | "codebuddy" | "antigravity" | "zcode" | "hermes" | "clockWeather" | "calendarMarks" | "battery" | "centeredClock" | "relay" | "appleMusicLyrics" | "screenshot";
+export type NativePluginId = "dingtalk" | "feishu" | "wecom" | "telegram" | "cursor" | "kimiCode" | "codebuddy" | "antigravity" | "zcode" | "hermes" | "clockWeather" | "calendarMarks" | "battery" | "centeredClock" | "relay" | "appleMusicLyrics" | "screenshot" | "offWorkCountdown";
 
 /** Where an installed plugin shows up: the Messages page, the Agent page or the collapsed island. */
 export type NativePluginKind = "messages" | "agent" | "island";
@@ -38,13 +38,19 @@ export type NativePlugin = {
   authors: readonly PluginAuthor[];
   /** Where its settings show up while it is installed and on; null when it has none. Required. */
   settings: PluginSettingsPlacement | null;
+  /**
+   * Taken out of the market: the card shows only while the plugin is installed, so whoever has it
+   * keeps it (and can remove it), and nobody new can install it.
+   */
+  delisted?: true;
 };
 
 const MESSAGES = { placement: "messages" } as const;
 const AGENT_SESSIONS = { placement: "agentSessions" } as const;
 
 export const NATIVE_PLUGINS: readonly NativePlugin[] = [
-  { id: "centeredClock", kind: "island", accent: "#b8a5ff", authors: contributed("SeanWang114514"), settings: { placement: "standalone", category: "centeredClock" } },
+  // Delisted 2026-12-03 (owner): the clock in the middle of the collapsed island is no longer offered.
+  { id: "centeredClock", kind: "island", accent: "#b8a5ff", authors: contributed("SeanWang114514"), settings: { placement: "standalone", category: "centeredClock" }, delisted: true },
   { id: "relay", kind: "agent", accent: "#82b7b4", authors: contributed("yiumanlenong"), settings: { placement: "agentSessions" } },
   { id: "appleMusicLyrics", kind: "island", accent: "#f36a87", authors: contributed("YTC0408"), settings: { placement: "music" } },
   { id: "screenshot", kind: "island", accent: "#7c9cff", authors: contributed("Philipfanw"), settings: { placement: "standalone", category: "screenshot" } },
@@ -61,6 +67,7 @@ export const NATIVE_PLUGINS: readonly NativePlugin[] = [
   { id: "calendarMarks", kind: "island", accent: "#f29389", authors: contributed("gyl-coding"), settings: null },
   { id: "clockWeather", kind: "island", accent: "#63b9b6", authors: OWN, settings: { placement: "standalone", category: "clockWeather" } },
   { id: "battery", kind: "island", accent: "#8fd9a8", authors: contributed("QXiaoLingShang"), settings: { placement: "standalone", category: "battery" } },
+  { id: "offWorkCountdown", kind: "island", accent: "#f0a35e", authors: contributed("yiumanlenong"), settings: { placement: "standalone" } },
 ];
 
 export const PACKAGED_MARKET_PLUGINS = [

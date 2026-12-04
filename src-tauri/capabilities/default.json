@@ -8,6 +8,7 @@
     "settings",
     "clipboard",
     "screenshot",
+    "screenshot-document-*",
     "pinned-image-*"
   ],
   "permissions": [

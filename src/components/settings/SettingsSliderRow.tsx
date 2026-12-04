@@ -18,12 +18,14 @@ export function SettingsSliderRow({
   format,
   defaultValue,
   resetLabel,
+  onReset,
   indent,
   editable = false,
   unit,
   disabled = false,
   commitOnRelease = false,
   onPreviewChange,
+  onValuePreview,
   onChange,
 }: {
   title: ReactNode;
@@ -36,6 +38,8 @@ export function SettingsSliderRow({
   defaultValue?: number;
   /** Accessible name of the reset button; needed when `defaultValue` is given. */
   resetLabel?: string;
+  /** Resets a value whose default is calculated outside this control. */
+  onReset?: () => void;
   indent?: boolean;
   /** Replaces the value pill with a typed number and +/- buttons while retaining the slider. */
   editable?: boolean;
@@ -49,13 +53,14 @@ export function SettingsSliderRow({
   commitOnRelease?: boolean;
   /** Unsaved value for a live preview; null when the edit is committed or reset. */
   onPreviewChange?: (value: number | null) => void;
+  onValuePreview?: (value: number) => void;
   onChange: (value: number) => void;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? value;
   const fill = max > min ? ((shown - min) / (max - min)) * 100 : 0;
-  const canReset = defaultValue !== undefined && shown !== defaultValue;
+  const reset = onReset ?? (defaultValue !== undefined && shown !== defaultValue ? () => onChange(defaultValue) : undefined);
   const commit = () => {
     if (draft === null) return;
     setDraft(null);
@@ -82,7 +87,7 @@ export function SettingsSliderRow({
       labelFor={id}
       control={
         <>
-          {canReset ? (
+          {reset ? (
             <button
               className="settings-slider__reset"
               type="button"
@@ -91,7 +96,7 @@ export function SettingsSliderRow({
               onClick={() => {
                 setDraft(null);
                 onPreviewChange?.(null);
-                onChange(defaultValue);
+                reset();
               }}
             >
               <RotateCcw size={13} strokeWidth={2.2} aria-hidden="true" />
@@ -108,6 +113,7 @@ export function SettingsSliderRow({
                 disabled={disabled}
                 formatValue={step < 1 ? (number) => number.toFixed(String(step).split(".")[1]?.length ?? 0) : undefined}
                 onChange={(next) => onChange(next)}
+                onValuePreview={onValuePreview}
               />
               {unit ? <span className="settings-slider__unit">{unit}</span> : null}
             </span>

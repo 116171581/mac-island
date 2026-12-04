@@ -89,6 +89,10 @@
   transition-timing-function: var(--island-width-ease), var(--island-motion), var(--island-motion);
 }
 
+[data-live-width] .island.island--collapsed.island--width-motion {
+  --island-width-duration: 0ms;
+}
+
 .island--width-motion .island__collapsed {
   transition:
     opacity var(--island-panel-fade-duration) ease var(--island-collapsed-fade-delay),
@@ -253,6 +257,14 @@
   transition-delay: 0s;
 }
 
+/* Pause infinite keyframe animations inside invisible panes so Chromium stops compositing them at 60 fps. */
+.island--collapsed .island__expanded *,
+.island--tucked .island__expanded *,
+.island--expanded .island__collapsed *,
+.island--tucked .island__collapsed * {
+  animation-play-state: paused;
+}
+
 .island__expanded {
   width: 560px;
   height: var(--expanded-island-height, 306px);
@@ -260,7 +272,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2xl);
-  padding: 18px 20px 20px;
+  /* Keep the button corners inside even the largest round, detached island. */
+  padding: 18px max(20px, calc(var(--island-radius) * 0.45)) 20px;
   pointer-events: none;
   opacity: 0;
   transform: var(--island-panel-hidden);

@@ -32,6 +32,8 @@ mod media_plugins;
 #[cfg(windows)]
 mod messenger_activation;
 #[cfg(windows)]
+mod notification_capture;
+#[cfg(windows)]
 mod office_im;
 #[cfg(windows)]
 mod qq_notifications;
@@ -50,7 +52,7 @@ mod notifications_mac;
 #[cfg(not(windows))]
 mod windows_only_stubs;
 #[cfg(not(windows))]
-use windows_only_stubs::{media_plugins, office_im, qq_notifications, telegram_notifications, wechat_reminders};
+use windows_only_stubs::{media_plugins, notification_capture, office_im, qq_notifications, telegram_notifications, wechat_reminders};
 
 // The native layer: one facade, one implementation per platform.
 #[cfg(windows)]
@@ -138,9 +140,7 @@ pub fn run() {
                 eprintln!("failed to become a menu bar accessory: {error}");
             }
             tray::build_tray(app)?;
-            if let Err(error) = clipboard_history::init(app.handle()) {
-                eprintln!("failed to initialize clipboard history: {error}");
-            }
+            clipboard_history::init(app.handle());
             translation::init(app.handle());
             screenshot::init(app.handle());
             if let Err(error) = file_shelf::init(app.handle()) {
@@ -152,6 +152,8 @@ pub fn run() {
             if let Err(error) = mail::init(app.handle()) {
                 eprintln!("failed to initialize QQ mail: {error}");
             }
+            #[cfg(windows)]
+            notification_capture::init(app.handle());
             #[cfg(windows)]
             if let Err(error) = qq_notifications::init(app.handle()) {
                 eprintln!("failed to initialize QQ notifications: {error}");
@@ -177,6 +179,8 @@ pub fn run() {
             }
             if let Ok(window) = island::main_window(app.handle()) {
                 island::start_taskbar_tracking(window.clone());
+                // No-op on macOS: the WebView there never swaps GPU adapters after launch.
+                island::start_gpu_adapter_watch(window.clone());
                 if let Err(error) = island::apply_stage_geometry(
                     &window,
                     island::IslandWindowState::default(),
@@ -210,6 +214,7 @@ pub fn run() {
         .invoke_handler(collect_commands!([]
             file_shelf;
             mail;
+            notification_capture;
             wechat_reminders;
             notifications_mac;
             office_im;

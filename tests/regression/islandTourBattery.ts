@@ -104,9 +104,20 @@ export async function runBatteryTour(
       };
       check(!slot(), "A fully charged battery hides its collapsed reading by default");
       const hiddenWidth = island().getBoundingClientRect().width;
-      const roomForReading = () => !!slot()?.title.includes(t.state.onBattery) && island().getBoundingClientRect().width > hiddenWidth + 20;
+      // The port's automatic width follows the rotating todo title, so the reading's arrival does
+      // not always add 20px to the island (a shorter title can rotate in at the same moment).
+      // What must hold is that the reading appears and the bar still fits inside the island.
+      const barFits = () => {
+        const box = island().getBoundingClientRect();
+        const bar = document.querySelector<HTMLElement>(".island__collapsed")!;
+        return [...bar.children].every((child) => {
+          const rect = child.getBoundingClientRect();
+          return rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5;
+        });
+      };
+      const roomForReading = () => !!slot()?.title.includes(t.state.onBattery) && barFits();
       await refresh("unplugged", roomForReading);
-      check(roomForReading(), "Unplugging at 100% restores the reading and makes room for it");
+      check(roomForReading(), `Unplugging at 100% restores the reading and makes room for it（槽=${slot()?.title?.split("\n")[0]}｜宽 ${island().getBoundingClientRect().width.toFixed(1)} vs ${hiddenWidth.toFixed(1)}｜贴合=${barFits()}）`);
       await refresh("full");
       check(!slot(), "Connecting power at 100% hides the reading again");
       await refresh("charging");

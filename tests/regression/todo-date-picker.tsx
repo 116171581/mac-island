@@ -84,6 +84,7 @@ try {
   if (manual) {
     await click(".todo-date-picker__button");
   } else {
+    check(!document.querySelector(".todo-reminder-time"), "the optional reminder time is hidden by default");
     const baseHeight = height();
     await hover(true);
     await click(".todo-date-picker__button");
@@ -127,9 +128,30 @@ try {
     });
     check(!picker() && !isIslandPickerOpen(), "clicking outside closes the calendar");
     await hover(false);
-    // Since 2026-11-28 the panel the cursor left waits "展开后自动收起" (1 s in this fixture).
+    // The port waits the configured "展开后自动收起" (1 s in this fixture) after the cursor leaves,
+    // instead of the upstream build's quick hover-out collapse.
     await update(async () => { await new Promise(resolve => setTimeout(resolve, 1_400)); });
     check(document.querySelector(".island--collapsed"), "hover-out collapse resumes after the calendar closes");
+    await update(() => {
+      localStorage.setItem("fly-island-settings", JSON.stringify({ ...settings, scheduledTodoReminders: true }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "fly-island-settings" }));
+    });
+    await click(".island__open-button");
+    await click(".todo-date-picker__button");
+    const tomorrow = addDays(today, 1);
+    await click(`[data-date="${tomorrow}"]`);
+    await update(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      for (const [selector, value] of [[".todo-form input:not([type=time])", "Future reminder"], [".todo-reminder-time", "09:30"]]) {
+        const input = document.querySelector<HTMLInputElement>(selector)!;
+        setValue.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await click(".todo-form__submit");
+    const saved = JSON.parse(localStorage.getItem("fly-island-scheduled-todos") ?? "[]") as { remindAt?: number }[];
+    check(saved[0]?.remindAt === new Date(`${tomorrow}T09:30:00`).getTime(), "a future task keeps its selected reminder time");
     await update(() => root.unmount());
     document.documentElement.dataset.testResult = "passed";
   }

@@ -1,7 +1,12 @@
 import { SettingsGroup } from "../../../components/settings/SettingsGroup";
+import { SettingsLinkButton } from "../../../components/settings/SettingsLinkButton";
+import { SettingsNumberRow } from "../../../components/settings/SettingsNumberRow";
+import { SettingsRow } from "../../../components/settings/SettingsRow";
+import { SettingsSliderRow } from "../../../components/settings/SettingsSliderRow";
 import { SettingsToggleRow } from "../../../components/settings/SettingsToggleRow";
-import type { IslandSettings } from "../../appearance/types";
 import { useTranslation } from "../../../i18n";
+import { clamp } from "../../../utils/number";
+import type { IslandSettings } from "../../appearance/types";
 
 /**
  * Settings → Music → Lyrics: looking lyrics up online, the Chinese sources with them, and the
@@ -11,11 +16,22 @@ import { useTranslation } from "../../../i18n";
 export function LyricsSettingsSection({
   settings,
   onSettingsChange,
+  onWidthPreview,
+  onOpenWidthSettings,
 }: {
   settings: IslandSettings;
   onSettingsChange: (settings: IslandSettings) => void;
+  onWidthPreview?: () => void;
+  onOpenWidthSettings?: () => void;
 }) {
-  const text = useTranslation().settings.lyrics;
+  const t = useTranslation();
+  const text = t.settings.lyrics;
+  const { collapsedAutoWidthMin: min, collapsedAutoWidthMax: max } = settings;
+  const width = clamp(settings.collapsedLyricsWidth ?? Math.round((min + max) / 2), min, max);
+  const changeWidth = (collapsedLyricsWidth: number | null) => {
+    onSettingsChange({ ...settings, collapsedLyricsWidth });
+    onWidthPreview?.();
+  };
 
   return (
     <>
@@ -40,6 +56,42 @@ export function LyricsSettingsSection({
           checked={settings.lyricWordFill}
           onChange={(lyricWordFill) => onSettingsChange({ ...settings, lyricWordFill })}
         />
+        <SettingsToggleRow
+          title={text.marquee}
+          checked={settings.lyricMarquee}
+          onChange={(lyricMarquee) => onSettingsChange({ ...settings, lyricMarquee })}
+        />
+        {settings.collapsedAutoWidth && (onOpenWidthSettings ? (
+          <SettingsRow title={text.width} description={text.widthHint}
+            control={<SettingsLinkButton onClick={onOpenWidthSettings}>{text.widthOpenWindow}</SettingsLinkButton>} />
+        ) : (
+          <SettingsSliderRow title={text.width} description={text.widthHint}
+            value={width} min={min} max={max} step={1} disabled={min === max}
+            format={(value) => settings.collapsedLyricsWidth === null ? text.widthDefault : `${value} ${t.settings.appearance.collapsedDimensions.unit}`}
+            onReset={settings.collapsedLyricsWidth === null ? undefined : () => changeWidth(null)}
+            resetLabel={t.settings.layout.resetToDefault} onChange={changeWidth} />
+        ))}
+        <SettingsToggleRow
+          title={text.collapsedAdditional}
+          description={text.collapsedAdditionalHint}
+          checked={settings.collapsedAdditionalLyrics}
+          onChange={(collapsedAdditionalLyrics) => onSettingsChange({ ...settings, collapsedAdditionalLyrics })}
+        />
+        <SettingsToggleRow
+          title={text.lxEnabled}
+          description={text.lxEnabledHint}
+          checked={settings.lyricsLxEnabled}
+          onChange={(lyricsLxEnabled) => onSettingsChange({ ...settings, lyricsLxEnabled })}
+        />
+        {settings.lyricsLxEnabled && <SettingsNumberRow
+          indent
+          title={text.lxPort}
+          description={text.lxPortHint}
+          value={settings.lyricsLxPort}
+          min={1}
+          max={65535}
+          onChange={(lyricsLxPort) => onSettingsChange({ ...settings, lyricsLxPort })}
+        />}
       </SettingsGroup>
     </>
   );

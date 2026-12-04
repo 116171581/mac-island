@@ -8,6 +8,8 @@ mod diagnostics;
 mod follow;
 mod geometry;
 mod glass;
+mod gpu_adapter;
+pub(crate) mod memory;
 pub(crate) mod outside_click;
 pub(crate) mod passthrough;
 mod state;
@@ -36,6 +38,7 @@ use crate::platform;
 use state::{mutate_window_state, read_window_state, window_state, CornerShape, IslandMode, MonitorFollow};
 
 pub(crate) use geometry::{apply_stage_geometry, start_taskbar_tracking};
+pub(crate) use gpu_adapter::start_gpu_adapter_watch;
 pub(crate) use follow::start_monitor_follow_loop;
 pub(crate) use passthrough::start_cursor_passthrough_loop;
 pub(crate) use state::{record_dragged_position, IslandPosition, IslandWindowState};
@@ -125,7 +128,7 @@ pub fn set_island_interaction(
         if let Some(margin_y) = margin_y {
             state.margin_y = margin_y.clamp(0.0, 160.0);
         }
-        if let Some(expanded_height) = expanded_height {
+        if let Some(expanded_height) = expanded_height.filter(|height| height.is_finite()) {
             state.expanded_height = expanded_height.clamp(
                 MIN_EXPANDED_ISLAND_HEIGHT,
                 DEFAULT_EXPANDED_ISLAND_HEIGHT + EXPANDED_ISLAND_HEIGHT_RANGE,
@@ -164,6 +167,9 @@ pub fn set_island_interaction(
         state.click_through = click_through.unwrap_or(false);
         *state
     });
+    if state.monitor_follow != previous_state.monitor_follow {
+        follow::wake_monitor_follow();
+    }
     if previous_state.custom_position.is_some() && state.custom_position != previous_state.custom_position {
         if let Some(position) = state.custom_position {
             let _ = window.emit("island-position-changed", position);
@@ -178,11 +184,16 @@ pub fn set_island_interaction(
 }
 
 #[tauri::command]
-pub fn start_island_drag(app: AppHandle) -> Result<(), String> {
+pub fn start_island_drag(
+    app: AppHandle,
+    from_header: Option<bool>,
+    with_ctrl: Option<bool>,
+) -> Result<(), String> {
     let window = main_window(&app)?;
     let current_state = read_window_state();
 
-    if !current_state.can_start_drag() {
+    let allow_expanded = from_header.unwrap_or(false) || with_ctrl.unwrap_or(false);
+    if !current_state.can_start_drag(allow_expanded) {
         crate::app_log::event(crate::app_log::Category::Island, "drag_blocked", &[("reason", "drag_not_allowed")]);
         return Ok(());
     }
@@ -340,6 +351,7 @@ macro_rules! tauri_commands {
             crate::island::start_island_drag,
             crate::island::reset_island_position,
             crate::island::get_island_top_attachment,
+            crate::island::memory::set_island_webview_memory_low,
             crate::island::set_island_game_quiet,
             crate::island::show_ready_island,
             crate::island::minimize_island,

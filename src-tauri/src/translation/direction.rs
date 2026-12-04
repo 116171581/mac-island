@@ -3,6 +3,49 @@
 //! term) must not flip it, or the text is "translated" into the language it is
 //! already in and comes back unchanged.
 
+pub(super) fn languages(direction: &str, text: &str) -> Option<(&'static str, &'static str)> {
+    if let Some((source, target)) = direction.split_once('/') {
+        let source = if source == "auto" { "auto" } else { language(source)?.0 };
+        let target = match target {
+            "auto" if source == "auto" => return languages("auto", text),
+            "auto" if matches!(source, "zh-CN" | "zh-TW") => "en",
+            "auto" => "zh-CN",
+            _ => language(target)?.0,
+        };
+        return Some((source, target));
+    }
+    Some(match direction {
+        "auto" if auto_target(text) == "en" => ("zh-CN", "en"),
+        "auto" | "en-zh" => ("en", "zh-CN"),
+        "zh-en" => ("zh-CN", "en"),
+        "es-en" => ("es", "en"),
+        "en-es" => ("en", "es"),
+        "ja-en" => ("ja", "en"),
+        "en-ja" => ("en", "ja"),
+        "ko-en" => ("ko", "en"),
+        "en-ko" => ("en", "ko"),
+        _ => return None,
+    })
+}
+
+pub(super) fn language_name(code: &str) -> &str {
+    language(code).map_or(code, |(_, name)| name)
+}
+
+fn language(code: &str) -> Option<(&'static str, &'static str)> {
+    // Keep in sync with TRANSLATION_LANGUAGES in the frontend.
+    const LANGUAGES: [(&str, &str); 25] = [
+        ("zh-CN", "Simplified Chinese"), ("zh-TW", "Traditional Chinese"), ("en", "English"),
+        ("ja", "Japanese"), ("ko", "Korean"), ("es", "Spanish"), ("fr", "French"),
+        ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("ru", "Russian"),
+        ("uk", "Ukrainian"), ("ar", "Arabic"), ("hi", "Hindi"), ("id", "Indonesian"),
+        ("vi", "Vietnamese"), ("th", "Thai"), ("tr", "Turkish"), ("nl", "Dutch"),
+        ("pl", "Polish"), ("ms", "Malay"), ("sv", "Swedish"), ("cs", "Czech"),
+        ("fa", "Persian"), ("he", "Hebrew"),
+    ];
+    LANGUAGES.into_iter().find(|(id, _)| *id == code)
+}
+
 /// Chinese characters carry about as much as 1.5 English words, so a text counts as
 /// Chinese once it has at least this many Chinese characters per Latin word.
 const HAN_PER_WORD: f64 = 1.5;
@@ -86,7 +129,23 @@ fn is_han(ch: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::auto_target;
+    use super::{auto_target, languages};
+
+    #[test]
+    fn fixed_pairs_and_auto_preserve_language_codes() {
+        assert_eq!(languages("ja-en", "こんにちは"), Some(("ja", "en")));
+        assert_eq!(languages("en-ko", "Hello"), Some(("en", "ko")));
+        assert_eq!(languages("es-en", "Hola"), Some(("es", "en")));
+        assert_eq!(languages("auto", "今天天气很好"), Some(("zh-CN", "en")));
+        assert_eq!(languages("auto", "Hello"), Some(("en", "zh-CN")));
+        assert_eq!(languages("invalid", "Hello"), None);
+        assert_eq!(languages("fr/ja", "Bonjour"), Some(("fr", "ja")));
+        assert_eq!(languages("auto/uk", "Bonjour"), Some(("auto", "uk")));
+        assert_eq!(languages("zh-TW/auto", "您好"), Some(("zh-TW", "en")));
+        assert_eq!(languages("ja/auto", "こんにちは"), Some(("ja", "zh-CN")));
+        assert_eq!(languages("zh-TW/zh-CN", "您好"), Some(("zh-TW", "zh-CN")));
+        assert_eq!(languages("xx/en", "Hello"), None);
+    }
 
     #[test]
     fn plain_texts_go_to_the_other_language() {

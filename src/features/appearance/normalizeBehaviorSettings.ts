@@ -1,6 +1,7 @@
 // Reading saved settings, part 3 (normalizeSettings in settings.ts): behaviour and modules.
 import { normalizeLyricsSettings } from "../media/lyrics/lyricsSettings.ts";
 import { normalizeBatteryPreferences } from "../battery/preferences.ts";
+import { normalizeTodoIcon } from "../todos/index.ts";
 import { DEFAULT_SETTINGS } from "./settingsDefaults.ts";
 import { normalizeOrder } from "../../utils/order.ts";
 import { AUTO_COLLAPSE_SECONDS, BROWSER_AUTO_TUCK_DELAY_SECONDS, TUCK_DELAY_SECONDS, TUCK_EDGE_HEIGHT, COLLAPSED_ITEMS, PAGE_DOTS, SHELF_CLEANUP_DAYS, oneOf } from "./settingsLimits.ts";
@@ -12,10 +13,15 @@ import { TODO_ROTATION_SECONDS, TODO_SCROLL_SPEED, MESSAGE_PREVIEW_SECONDS, MESS
 /** Todos, tucking and opening, module switches, the file shelf and lyrics. */
 export function normalizeBehaviorSettings(settings: LegacyIslandSettings | null | undefined) {
   const autoTuck = typeof settings?.autoTuck === "boolean" ? settings.autoTuck : DEFAULT_SETTINGS.autoTuck;
+  const todoIcon = normalizeTodoIcon({ style: settings?.todoIconStyle, svg: settings?.customTodoIconSvg, svgs: settings?.customTodoIconSvgs });
   return {
     positionLocked: settings?.positionLocked === true,
+    expandedCtrlDrag: settings?.expandedCtrlDrag !== false,
     rotateTodos: settings?.rotateTodos === true,
     showIdleTodoCount: settings?.showIdleTodoCount !== false,
+    todoIconStyle: todoIcon.style,
+    customTodoIconSvg: todoIcon.svg,
+    customTodoIconSvgs: todoIcon.svgs,
     idleText: normalizeIdleText(settings?.idleText),
     todoPendingDisplay: normalizeTodoPendingDisplay(settings?.todoPendingDisplay),
     todoRotationSeconds: wholeSeconds(settings?.todoRotationSeconds, TODO_ROTATION_SECONDS, TODO_ROTATION_SECONDS.default),
@@ -34,6 +40,7 @@ export function normalizeBehaviorSettings(settings: LegacyIslandSettings | null 
     gameNoticeSeconds: wholeSeconds(settings?.gameNoticeSeconds, GAME_NOTICE_SECONDS, GAME_NOTICE_SECONDS.default),
     todoTimerReminder: settings?.todoTimerReminder === true,
     todoTimerReminderSound: settings?.todoTimerReminderSound === true,
+    scheduledTodoReminders: settings?.scheduledTodoReminders === true,
     carryOverIncompleteTodos:
       typeof settings?.carryOverIncompleteTodos === "boolean"
         ? settings.carryOverIncompleteTodos
@@ -54,6 +61,8 @@ export function normalizeBehaviorSettings(settings: LegacyIslandSettings | null 
       BROWSER_AUTO_TUCK_DELAY_SECONDS.default,
     ),
     browserAutoTuckClickToOpen: settings?.browserAutoTuckClickToOpen === true,
+    browserAutoTuckCollapseOnLeave: typeof settings?.browserAutoTuckCollapseOnLeave === "boolean"
+      ? settings.browserAutoTuckCollapseOnLeave : DEFAULT_SETTINGS.browserAutoTuckCollapseOnLeave,
     tuckStyle: oneOf(["edge", "line", "hidden"] as const, settings?.tuckStyle, DEFAULT_SETTINGS.tuckStyle),
     tuckEdgeHeight: wholeSeconds(settings?.tuckEdgeHeight, TUCK_EDGE_HEIGHT, TUCK_EDGE_HEIGHT.default),
     // Saved before this was a setting: an open panel closed only when the island tucked after
@@ -62,13 +71,14 @@ export function normalizeBehaviorSettings(settings: LegacyIslandSettings | null 
     tuckDelaySeconds: wholeSeconds(settings?.tuckDelaySeconds, TUCK_DELAY_SECONDS, TUCK_DELAY_SECONDS.default),
     // Game mode: on unless turned off. Tucking while full screen stays at its default (off).
     gameDoNotDisturb: settings?.gameDoNotDisturb !== false,
-    // New in 3.2.6 and off unless switched on.
-    ctrlWheelPages: settings?.ctrlWheelPages === true,
+    headerWheelPages: settings?.headerWheelPages === true,
     expandTrigger: settings?.expandTrigger === "hover" ? "hover" : "click",
     // Module switches: anything but an explicit false keeps the module on.
     todoEnabled: settings?.todoEnabled !== false,
     ...normalizeBatteryPreferences(settings),
     musicEnabled: settings?.musicEnabled !== false,
+    musicWaveformPlayingOnly: settings?.musicWaveformPlayingOnly === true,
+    musicPageStyle: oneOf(["classic", "vinyl"] as const, settings?.musicPageStyle, DEFAULT_SETTINGS.musicPageStyle),
     agentStatusEnabled: settings?.agentStatusEnabled !== false,
     agentTitleEnabled: settings?.agentTitleEnabled !== false,
     shelfEnabled: settings?.shelfEnabled !== false,

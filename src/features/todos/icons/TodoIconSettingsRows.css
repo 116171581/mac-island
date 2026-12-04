@@ -1,0 +1,107 @@
+.todo-icon-settings__choices {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.todo-icon-settings__option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 2px;
+  border: 1px solid var(--color-white-a12);
+  border-radius: var(--corner-md);
+  color: var(--color-text);
+  background: var(--color-white-a06);
+  font: inherit;
+  font-size: calc(12px * var(--island-font-scale, 1));
+  cursor: pointer;
+}
+
+.todo-icon-settings__option > .todo-notebook-icon {
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.todo-icon-settings__option:hover {
+  background: var(--color-white-a12);
+}
+
+.todo-icon-settings__option[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.todo-icon-settings__option:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.todo-icon-settings__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+
+.todo-icon-settings__option--custom {
+  padding-inline: var(--space-sm);
+  gap: var(--space-sm);
+}
+
+.todo-icon-settings__saved {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+  font-size: calc(12px * var(--island-font-scale, 1));
+}
+
+.todo-icon-settings__error {
+  color: var(--color-danger);
+  font-size: calc(12px * var(--island-font-scale, 1));
+}
+
+.todo-icon-settings__custom-list {
+  margin-bottom: var(--space-sm);
+}
+
+.todo-icon-settings__custom {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.todo-icon-settings__remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--color-white-a12);
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  background: var(--color-window);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.todo-icon-settings__custom:hover .todo-icon-settings__remove,
+.todo-icon-settings__remove:focus-visible {
+  opacity: 1;
+}
+
+.todo-icon-settings__remove:hover {
+  color: var(--color-danger);
+}
+
+.todo-icon-settings__delete-preview {
+  display: flex;
+  justify-content: center;
+}

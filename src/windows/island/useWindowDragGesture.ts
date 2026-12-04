@@ -1,12 +1,14 @@
 import {
   useCallback,
   useRef,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
 /** How far (px) the pointer moves before a press becomes a window drag. */
 const DRAG_THRESHOLD = 3;
+
+/** Editing surfaces keep their presses; a drag never starts inside one. */
+const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
 /**
  * The buttons that are themselves handles: the collapsed bar's two, and the open panel's
@@ -20,11 +22,11 @@ const DRAG_BUTTONS = ".island__open-button, .island__collapse-target, .island__a
  */
 type DragIntent = "none" | "free" | "vertical";
 
-function dragIntent(target: EventTarget | null): DragIntent {
+function plainDragIntent(target: EventTarget | null): DragIntent {
   if (!(target instanceof Element)) {
     return "free";
   }
-  if (target.closest("input, textarea, select, a, [contenteditable='true'], [data-window-drag='false']")) {
+  if (target.closest(EDITABLE) || target.closest("a") || target.closest("[data-window-drag='false']")) {
     return "none";
   }
   const button = target.closest("button");
@@ -39,59 +41,82 @@ function dragIntent(target: EventTarget | null): DragIntent {
   return button.closest("[data-window-drag-vertical]") ? "vertical" : "none";
 }
 
-/**
- * What a surface asks of the gesture. `requireMeta` arms the drag only while Command (⌘) is
- * held: the open panel's content moves the island this way (the Windows build's Ctrl + drag)
- * without taking plain presses away from the page below.
- */
-export type WindowDragOptions = {
-  requireMeta?: boolean;
+type ActiveDrag = {
+  pointerId: number;
+  /** The element the pointer is captured on; null while a button keeps its own moves. */
+  captureTarget: Element | null;
+  startX: number;
+  startY: number;
+  intent: DragIntent;
 };
 
+function releaseDragCapture(drag: ActiveDrag, pointerId: number) {
+  if (drag.captureTarget?.hasPointerCapture(pointerId)) {
+    drag.captureTarget.releasePointerCapture(pointerId);
+  }
+}
+
 /**
- * Starts a native window drag once the primary pointer moves 3px from where
- * it was pressed; `didDragRef` lets the following click be ignored.
+ * Starts a native window drag once the primary pointer moves 3px from where it was pressed;
+ * `didDragRef` lets the following click be ignored.
+ *
+ * `modifierDrag` arms the gesture only while the Command key (⌘) is held: the open panel
+ * moves the island this way (the Windows build's Ctrl + drag — macOS maps Ctrl + click to the
+ * right-click menu, so the port uses Command). It is listened for on the capture phase of the
+ * island's root, so the armed drag wins over the page's own gestures while a released press
+ * still reaches its control.
  */
 export function useWindowDragGesture(
   disabled: boolean,
   onWindowDragStart: () => void,
-  { requireMeta = false }: WindowDragOptions = {},
+  modifierDrag = false,
 ) {
   const didDragRef = useRef(false);
-  const windowDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    intent: DragIntent;
-  } | null>(null);
+  const windowDragRef = useRef<ActiveDrag | null>(null);
 
   const prepareWindowDrag = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
       didDragRef.current = false;
       windowDragRef.current = null;
-      if (event.button !== 0 || disabled || (requireMeta && !event.metaKey)) {
+      if (event.button !== 0 || disabled || (modifierDrag && !event.metaKey)) {
         return;
       }
 
-      const intent = dragIntent(event.target);
-      if (intent === "none") {
-        return;
+      const target = event.target;
+      let intent: DragIntent;
+      let captureTarget: Element | null;
+      if (modifierDrag) {
+        if (!(target instanceof Element) || target.closest(EDITABLE)) {
+          return;
+        }
+        // Keep the press out of the page's own gesture handlers while Command is held.
+        event.stopPropagation();
+        intent = "free";
+        captureTarget = target;
+      } else {
+        intent = plainDragIntent(target);
+        if (intent === "none") {
+          return;
+        }
+        // A press that starts on a button reports its moves to the button, which is told apart
+        // here by the travel direction; capturing it for the window would take those moves (and
+        // the reorder they drive) away from the button.
+        captureTarget =
+          !(target instanceof Element) || !target.closest("button") || target === event.currentTarget
+            ? event.currentTarget
+            : null;
       }
 
       windowDragRef.current = {
         pointerId: event.pointerId,
+        captureTarget,
         startX: event.clientX,
         startY: event.clientY,
         intent,
       };
-      // A press that starts on a button reports its moves to the button, which is told apart
-      // here by the travel direction; capturing it for the window would take those moves (and
-      // the reorder they drive) away from the button.
-      if (!(event.target instanceof Element) || !event.target.closest("button") || event.target === event.currentTarget) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
+      captureTarget?.setPointerCapture(event.pointerId);
     },
-    [disabled, requireMeta],
+    [disabled, modifierDrag],
   );
 
   const handleWindowDragMove = useCallback(
@@ -101,7 +126,12 @@ export function useWindowDragGesture(
         windowDragRef.current = null;
         return;
       }
-      if (!drag || drag.pointerId !== event.pointerId || event.buttons !== 1) {
+      if (!drag || drag.pointerId !== event.pointerId) {
+        return;
+      }
+      if (event.buttons !== 1 || (modifierDrag && !event.metaKey)) {
+        releaseDragCapture(drag, event.pointerId);
+        windowDragRef.current = null;
         return;
       }
 
@@ -116,37 +146,19 @@ export function useWindowDragGesture(
 
       windowDragRef.current = null;
       didDragRef.current = true;
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
+      releaseDragCapture(drag, event.pointerId);
+      if (modifierDrag) {
+        event.stopPropagation();
       }
       event.preventDefault();
       onWindowDragStart();
     },
-    [disabled, onWindowDragStart],
+    [disabled, modifierDrag, onWindowDragStart],
   );
 
   const cancelWindowDrag = useCallback(() => {
     windowDragRef.current = null;
   }, []);
 
-  /** Eats the click a finished drag would otherwise hand to whatever the pointer came up on. */
-  const suppressClickAfterDrag = useCallback((event: ReactMouseEvent<HTMLElement>) => {
-    if (!didDragRef.current) {
-      return;
-    }
-    didDragRef.current = false;
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
-
-  // Ready to spread on a surface that drags the window itself (the open panel's content).
-  const surfaceProps = {
-    onPointerDown: prepareWindowDrag,
-    onPointerMove: handleWindowDragMove,
-    onPointerUp: cancelWindowDrag,
-    onPointerCancel: cancelWindowDrag,
-    onClickCapture: suppressClickAfterDrag,
-  };
-
-  return { didDragRef, prepareWindowDrag, handleWindowDragMove, cancelWindowDrag, suppressClickAfterDrag, surfaceProps };
+  return { didDragRef, prepareWindowDrag, handleWindowDragMove, cancelWindowDrag };
 }

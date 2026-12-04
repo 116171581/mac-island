@@ -82,7 +82,7 @@ same usable image:
 cd src-tauri/target/release/bundle/dmg
 ./bundle_dmg.sh --skip-jenkins --volname "fly-island" --icon "fly-island.app" 180 210 \
   --app-drop-link 480 210 --window-size 660 420 --hide-extension "fly-island.app" \
-  "fly-island_3.4.3_aarch64.dmg" "../macos/fly-island.app"
+  "fly-island_3.6.1_aarch64.dmg" "../macos/fly-island.app"
 ```
 
 ## 权限 / Permissions
@@ -113,11 +113,19 @@ when Apple Music lyrics are read.
 - 钉钉 / 飞书 / 企业微信的窗口提醒与专注状态
 - 网易云音乐进度插件（InfLink / BetterNCM 注入式插件）、设备电量插件（Windows 桥接程序）
 - 截图插件的可选识别模型包（macOS 用系统 Vision 识别，无需下载）
+- 截图插件的**长截图（滚动拼接）**：Windows 版靠窗口区域开洞让滚轮落到下面的窗口，再用
+  低级钩子观察滚动量；macOS 没有等价的逐区域事件穿透，需要独立的 AppKit 方案。在它落地前
+  设置页和工具栏不显示入口，命令返回「暂不支持」（`src-tauri/src/screenshot/scroll_capture_mac.rs`）。
 
 The Windows-only integrations above have no macOS counterpart, so their market cards and
 settings entries hide themselves. Everything else — 待办、笔记、剪贴板历史、文件中转、
 待办计时、AI 会话状态与额度、邮件（IMAP）、翻译、外观与预设、托盘、开机自启、配置导入导出、
 音乐控制与歌词、天气时钟、截图与贴纸、护眼提醒、Agent 审批 — runs on macOS.
+
+Long capture (scroll stitching) is the one screenshot-plugin mode still Windows-only: it needs a
+Win32 window region plus a scroll hook, and macOS has no per-region event pass-through, so it
+would take a separate AppKit implementation. Until then the entry points stay hidden and the
+commands answer "not supported" (`src-tauri/src/screenshot/scroll_capture_mac.rs`).
 
 ### 菜单栏应用，没有程序坞图标 / Menu bar accessory, no Dock icon
 
@@ -359,13 +367,17 @@ Ctrl + drag, which macOS maps to right click instead.
 ## 官方基线与同步 / Upstream baseline and syncing
 
 本仓库从官方 v3.4.3 的提交 `f486962`（2026-11-28，社区插件适配 #146）复制而来，移植提交
-`33f5b536` 是本地历史的根。仓库的 `upstream` 远程指向官方
+`33f5b536` 是本地历史的根。**当前基线是官方 v3.6.1 的提交 `0fa15d81`**（2026-12-04，
+183 个提交之后）：这一轮同步把截图标注插件（冻结帧 + 贴图 + OCR 结果窗口）、长截图的数据
+管线（macOS 下为桩实现）、代理会话与用量、剪贴板历史、翻译、音乐与歌词模块的官方改动逐
+文件落到本仓库，mac 特有能力（⌘ 拖动、Claude Desktop 会话、菜单栏 Accessory、分档穿透
+轮询、通知中心读取）保持不动。仓库的 `upstream` 远程指向官方
 `https://github.com/flyl1u/fly-island`，只用于拉取，push 地址已禁用。
 
 ```bash
 git fetch --no-tags upstream main          # 拉官方更新；直连 github.com 慢时先用代理
-git log f486962..upstream/main --oneline   # 官方基线之后新增的提交
-git diff f486962..upstream/main -- src/    # 官方改了什么，按路径查看
+git log 0fa15d81..upstream/main --oneline  # 官方基线之后新增的提交
+git diff 0fa15d81..upstream/main -- src/   # 官方改了什么，按路径查看
 ```
 
 移植里原生层是替换实现（`win32/` → `mac/`），两个历史没有共同祖先，不能 merge 或 rebase；
@@ -373,8 +385,14 @@ git diff f486962..upstream/main -- src/    # 官方改了什么，按路径查�
 文件夹是官方仓库的完整镜像（含全部历史），也可以先在那里 `git pull` 再对照。
 
 The port started from the official v3.4.3 commit `f486962` (2026-11-28) and its root commit is
-`33f5b536`. The `upstream` remote points at the official repository for fetching only; its push
-URL is disabled. The native layer is a replacement implementation (`win32/` → `mac/`), so the two
-histories share no ancestor and cannot be merged or rebased — port the relevant official changes
-file by file, then run the usual verification. The `fly-island-main` folder on the Desktop is a
-full mirror of the official repository, so pulling there first and comparing is also fine.
+`33f5b536`. **The current baseline is the official v3.6.1 commit `0fa15d81`** (2026-12-04, 183
+commits later): that sync landed the screenshot-annotation plugin (frozen frame + pinning + OCR
+result window), the long-capture data pipeline (stubbed on macOS), agent sessions and quota,
+clipboard history, translation and the music/lyrics changes file by file, while keeping the
+mac-specific work (Command-drag, Claude Desktop sessions, menu bar accessory, tiered pass-through
+polling, Notification Center reads). The `upstream` remote points at the official repository for
+fetching only; its push URL is disabled. The native layer is a replacement implementation
+(`win32/` → `mac/`), so the two histories share no ancestor and cannot be merged or rebased —
+port the relevant official changes file by file, then run the usual verification. The
+`fly-island-main` folder on the Desktop is a full mirror of the official repository, so pulling
+there first and comparing is also fine.

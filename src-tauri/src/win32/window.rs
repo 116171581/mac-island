@@ -7,7 +7,7 @@ use windows::{
         Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE},
-            Gdi::{GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+            Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         },
         System::Threading::{AttachThreadInput, GetCurrentThreadId},
         UI::{
@@ -242,6 +242,28 @@ pub(crate) fn cursor_position() -> Option<POINT> {
     // SAFETY: GetCursorPos writes only into the valid local `cursor`.
     unsafe { GetCursorPos(&mut cursor) }.ok()?;
     Some(cursor)
+}
+
+/// The display the cursor sits on. Windows screen coordinates are already pixels,
+/// so this is the monitor rect the screenshot pipeline freezes.
+pub(crate) fn cursor_monitor_rect() -> Option<RECT> {
+    let cursor = cursor_position()?;
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: MonitorFromPoint with DEFAULTTONEAREST always returns a monitor;
+    // GetMonitorInfoW writes only into the local `info`, whose cbSize is set.
+    unsafe {
+        let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info).as_bool().then_some(info.rcMonitor)
+    }
+}
+
+/// Windows screen coordinates are physical pixels already; the capture pipeline
+/// takes the same value here.
+pub(crate) fn cursor_position_host() -> Option<POINT> {
+    cursor_position()
 }
 
 /// Removes any window region so the whole window is drawn again. Returns whether

@@ -5,7 +5,7 @@ import { SettingsGroup } from "../../components/settings/SettingsGroup";
 import { SettingsLinkButton } from "../../components/settings/SettingsLinkButton";
 import { SettingsRow } from "../../components/settings/SettingsRow";
 import { useTranslation } from "../../i18n";
-import { getMediaState, type MediaState } from "./api";
+import { getMediaState, listenMediaSessionChanged, type MediaState } from "./api";
 import { useMusicSourcePriority } from "./useMusicSourcePriority";
 import "./MusicSourcePrioritySection.css";
 
@@ -18,17 +18,36 @@ function useLiveMediaSessions() {
 
   useEffect(() => {
     let didCancel = false;
+    let stopListening: (() => void) | undefined;
+    let pending = false;
+    let readAgain = false;
     const read = () => {
+      if (pending) {
+        readAgain = true;
+        return;
+      }
+      pending = true;
       void getMediaState(undefined)
         .then((state) => {
           if (!didCancel) setSessions(state.sessions);
         })
-        .catch((error) => console.error("Failed to read media sessions", error));
+        .catch((error) => console.error("Failed to read media sessions", error))
+        .finally(() => {
+          pending = false;
+          if (readAgain && !didCancel) {
+            readAgain = false;
+            read();
+          }
+        });
     };
     read();
+    void listenMediaSessionChanged(read)
+      .then((unlisten) => (didCancel ? unlisten() : (stopListening = unlisten)))
+      .catch((error) => console.error("Cannot listen for media session changes", error));
     const timer = window.setInterval(read, LIVE_SESSION_POLL_MS);
     return () => {
       didCancel = true;
+      stopListening?.();
       window.clearInterval(timer);
     };
   }, []);

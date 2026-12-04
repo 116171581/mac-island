@@ -32,9 +32,13 @@ import { CollapsedClock, CollapsedWeather, useClockWeather, useCurrentWeather } 
 import { CollapsedCenteredClock, useCenteredClock } from "../../features/centered-clock";
 import { useTranslation } from "../../i18n";
 import { TodoCountdown } from "../../features/todos/TodoCountdown";
+import { CollapsedCountdown, useWorkCountdownSettings } from "../../features/off-work-countdown";
+import { isCenteredClockPosition } from "../../features/appearance/collapsedLayout";
 import { useUpdatePending } from "../../features/updater/useUpdatePending";
 import { isTodoTimerEndingSoon, type TodoTimer } from "../../features/todos/timer";
 import { CollapsedTodoContent, type TodoRotationDisplay } from "./CollapsedTodoContent";
+import { TodoNotebookIcon } from "../../features/todos/icons/TodoNotebookIcon";
+import type { TodoIconDisplay } from "../../features/todos/icons/todoIconSettings";
 import { CollapsedPresence } from "./CollapsedPresence";
 import type { IslandPage } from "./types";
 import { useWindowDragGesture } from "./useWindowDragGesture";
@@ -62,9 +66,11 @@ type IslandCollapsedBarProps = {
   todoTimer?: TodoTimer | null;
   todoRotation?: TodoRotationDisplay | null;
   collapsedTodoCount: number | null;
+  todoBadge?: TodoIconDisplay | null;
   /** Which of the agent, the lyric line and a todo the text shows (Settings → Appearance), if any. */
   collapsedItem: CollapsedItem | null;
   collapsedLyrics?: LyricLine[] | null;
+  lyricPreviewText?: string;
   /** Where the text and each status icon sit, left to right (Settings → Appearance). */
   collapsedLayout: readonly CollapsedSlot[];
   battery?: BatterySnapshot | null;
@@ -120,8 +126,10 @@ export function IslandCollapsedBar({
   todoTimer = null,
   todoRotation = null,
   collapsedTodoCount,
+  todoBadge,
   collapsedItem,
   collapsedLyrics = null,
+  lyricPreviewText,
   collapsedLayout,
   battery,
   batteryEstimate,
@@ -144,11 +152,16 @@ export function IslandCollapsedBar({
   onTuck,
 }: IslandCollapsedBarProps) {
   const t = useTranslation();
+  const offWork = useWorkCountdownSettings();
   const clockWeather = useClockWeather();
   const centeredClock = useCenteredClock();
-  const centeredClockVisible = centeredClock.installed && collapsedItem === "centeredClock" && !preview && !quotaAlert && !batteryAlert;
+  const centeredClockVisible = centeredClock.installed && collapsedLayout.includes("centeredClock")
+    && collapsedItem === "centeredClock" && !preview && !quotaAlert && !batteryAlert;
+  const centerClock = isCenteredClockPosition(collapsedOrder);
+  const clock = centeredClockVisible && <CollapsedCenteredClock className={centerClock ? "island__centered-clock" : ""}
+    settings={centeredClock.settings} active={!isExpanded && !isTucked} />;
   const clockWeatherVisible = clockWeather.installed && clockWeather.settings.showClock
-    && !(centeredClock.installed && (centeredClock.settings.showTime || centeredClock.settings.showDate));
+    && !(centeredClock.installed && collapsedLayout.includes("centeredClock") && (centeredClock.settings.showTime || centeredClock.settings.showDate));
   const weatherOn = clockWeather.installed && clockWeather.settings.showWeather && collapsedLayout.includes("weather");
   const weather = useCurrentWeather(weatherOn, clockWeather.settings.location);
   // A pending update shows a red dot even collapsed, so it is not missed.
@@ -215,6 +228,15 @@ export function IslandCollapsedBar({
       </button>
     ),
     clock: clockWeatherVisible && <CollapsedClock active={!isExpanded && !isTucked} />,
+    centeredClock: !centerClock && clock,
+    offWorkCountdown: offWork.installed && offWork.settings.showCountdown && !preview && !quotaAlert && !batteryAlert
+      && <CollapsedCountdown active={!isExpanded && !isTucked} onOpen={() => onOpenPage("offWorkCountdown")} />,
+    todoIcon: todoBadge && !preview && !quotaAlert && !batteryAlert && (
+      <button type="button" className="island__todo-icon"
+        aria-label={todoBadge.count === 0 ? t.island.allTodosDone : t.island.pendingTodos(todoBadge.count)} onClick={() => onOpenPage("todo")}>
+        <TodoNotebookIcon settings={todoBadge.settings} count={todoBadge.count} />
+      </button>
+    ),
     weather: weatherOn && weather && clockWeather.settings.location
       ? <CollapsedWeather location={clockWeather.settings.location} reading={weather} /> : null,
     text: (
@@ -224,7 +246,8 @@ export function IslandCollapsedBar({
           type="button"
           aria-label={preview
             ? t.messages.openPreview(messagePreviewText(preview, t.messages), t.messages.sourceLabels[preview.source])
-            : t.messages.expand(collapsedLabel)}
+            : t.messages.expand(todoBadge && collapsedTaskTitle && !quotaAlert && !batteryAlert
+              ? `${collapsedLabel} · ${t.island.pendingTodos(todoBadge.count)}` : collapsedLabel)}
           aria-expanded={preview ? undefined : isExpanded}
           aria-controls={preview ? undefined : "island-panel"}
           onPointerDown={prepareWindowDrag}
@@ -242,11 +265,11 @@ export function IslandCollapsedBar({
           }}
         >
           {updatePending && <span className="island-update-dot island-update-dot--inline" aria-hidden="true" />}
-          {collapsedCover && <img className="collapsed-cover" src={collapsedCover} alt="" draggable={false} />}
           <CollapsedMessageContent preview={preview} enabled={!isExpanded && !isTucked} contentKey={contentKey}>
             {quotaAlert ? (
               <QuotaAlertPopup alert={quotaAlert} />
             ) : batteryAlert ? <BatteryAlertPopup alert={batteryAlert} /> : <>
+            {collapsedCover && showCollapsedText && <img className="collapsed-cover" src={collapsedCover} alt="" draggable={false} />}
             {showCollapsedText && brandText !== null && collapsedItem !== "centeredClock" && (
               <span className="island__brand">{brandText}</span>
             )}
@@ -262,7 +285,7 @@ export function IslandCollapsedBar({
               </span>
             )}
             {showCollapsedText && collapsedItem === "lyrics" && (
-              <CollapsedLyric mediaState={mediaState} lyricsSettings={lyricsSettings} lines={collapsedLyrics} active={!isExpanded} />
+              <CollapsedLyric mediaState={mediaState} lyricsSettings={lyricsSettings} lines={collapsedLyrics} active={!isExpanded && !isTucked} previewText={lyricPreviewText} />
             )}
             {showCollapsedText && collapsedItem === "todo" && collapsedTaskTitle && (todoTimer && !todoRotation ? (
               <span className={`island__active-task island__active-task--timed${isTodoTimerEndingSoon(todoTimer) ? " island__active-task--ending" : ""}`} key={collapsedTaskTitle}>
@@ -270,15 +293,15 @@ export function IslandCollapsedBar({
                 <>
                   <span className="island__active-task-title">{collapsedTaskTitle}</span>
                   <span className="island__timer-pill">
-                    {todoTimer.notified ? t.todo.timeUp : <TodoCountdown endsAt={todoTimer.endsAt} warning={isTodoTimerEndingSoon(todoTimer)} />}
+                    {todoTimer.notified ? t.todo.timeUp : <TodoCountdown endsAt={todoTimer.endsAt} warning={isTodoTimerEndingSoon(todoTimer)} active={!isExpanded && !isTucked} />}
                   </span>
                 </>
               </span>
-            ) : <CollapsedTodoContent title={collapsedTaskTitle} prefix={showTitle ? "· " : ""} rotation={todoRotation} />)}
+            ) : <CollapsedTodoContent title={collapsedTaskTitle} prefix={showTitle ? "· " : ""} rotation={todoRotation} active={!isExpanded && !isTucked} />)}
             {showCollapsedText && collapsedItem === "todo" && !collapsedTaskTitle && collapsedTodoCount !== null && (
               <span className="island__todo-count">
                 {showTitle && pendingText === null ? "· " : ""}
-                {pendingText ?? t.island.pendingTodos(collapsedTodoCount)}
+                {collapsedTodoCount === 0 ? t.island.allTodosDone : pendingText ?? t.island.pendingTodos(collapsedTodoCount)}
               </span>
             )}
             </>}
@@ -304,7 +327,9 @@ export function IslandCollapsedBar({
       <MusicWaveButton
         isAvailable={mediaState.available || mediaState.audioActive}
         isPlaying={isMusicPlaying}
+        active={!isExpanded && !isTucked}
         audioPeak={mediaState.audioPeak}
+        volume={mediaState.volume}
         label={t.island.openMusic}
         onClick={() => onOpenPage("music")}
       />
@@ -345,7 +370,7 @@ export function IslandCollapsedBar({
 
   return <>
     <div
-      className={`island__collapsed${centeredClockVisible ? " island__collapsed--centered-clock" : ""}`}
+      className={`island__collapsed${centerClock && centeredClockVisible ? " island__collapsed--centered-clock" : ""}`}
       data-under-notice={reader || undefined}
       aria-hidden={isExpanded || reader}
       inert={isExpanded || reader}
@@ -355,7 +380,7 @@ export function IslandCollapsedBar({
         }
       }}
     >
-      {centeredClockVisible && <CollapsedCenteredClock className="island__centered-clock" settings={centeredClock.settings} active={!isExpanded && !isTucked} />}
+      {centerClock && clock}
       {collapsedOrder.map((slot) => slot === "text" ? <Fragment key={slot}>{slots.text}</Fragment>
         : <CollapsedPresence key={slot} className="island__status-slot" animate={animateWidth}>
           {collapsedLayout.includes(slot) && slots[slot]}
