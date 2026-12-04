@@ -111,14 +111,27 @@ when Apple Music lyrics are read.
 
 - Telegram 桌面端通知
 - 钉钉 / 飞书 / 企业微信的窗口提醒与专注状态
+- 任意应用通知捕获（设置里的「Windows 通知捕获」与岛上的「通知历史」页）：Windows 版监听系统
+  通知（Toast）并按应用过滤保存本机历史；macOS 没有对应实现、入口不显示，微信 / QQ 提醒仍从
+  系统通知中心读取，不受影响（`src-tauri/src/windows_only_stubs.rs`）。
 - 网易云音乐进度插件（InfLink / BetterNCM 注入式插件）、设备电量插件（Windows 桥接程序）
 - 截图插件的可选识别模型包（macOS 用系统 Vision 识别，无需下载）
 - 截图插件的**长截图（滚动拼接）**：Windows 版靠窗口区域开洞让滚轮落到下面的窗口，再用
   低级钩子观察滚动量；macOS 没有等价的逐区域事件穿透，需要独立的 AppKit 方案。在它落地前
   设置页和工具栏不显示入口，命令返回「暂不支持」（`src-tauri/src/screenshot/scroll_capture_mac.rs`）。
 
+另外，把文件 / 图片从文件中转或剪贴板历史拖到其他应用用的是 Windows 的 OLE 拖放
+（`src-tauri/src/win32/ole.rs`）；macOS 的 AppKit 拖拽会话尚未接入（`src-tauri/src/mac/ole.rs`），
+文件中转拖动会显示「暂不支持」提示，剪贴板历史里的文件 / 图片拖动没有效果。
+
 The Windows-only integrations above have no macOS counterpart, so their market cards and
-settings entries hide themselves. Everything else — 待办、笔记、剪贴板历史、文件中转、
+settings entries hide themselves. The same applies to any-app notification capture (the "Windows
+通知捕获" block in the settings and the island's notification-history page): it listens to Windows
+toasts, while the macOS build keeps the WeChat / QQ reminders read from Notification Center.
+One more interaction difference: dragging files or images out to other apps (file shelf, clipboard
+history) relies on Windows OLE drag-and-drop, and the AppKit drag session is not wired up on macOS
+yet (`src-tauri/src/mac/ole.rs`) — the shelf reports it as unsupported and file/image drags from
+clipboard history do nothing. Everything else — 待办、笔记、剪贴板历史、文件中转、
 待办计时、AI 会话状态与额度、邮件（IMAP）、翻译、外观与预设、托盘、开机自启、配置导入导出、
 音乐控制与歌词、天气时钟、截图与贴纸、护眼提醒、Agent 审批 — runs on macOS.
 
