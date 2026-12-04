@@ -1,6 +1,5 @@
-// The website demo's content, in Chinese and English. Everything here is made up: the song and its
-// lyrics, the Agent sessions, the messages and the files. The tour (tour.ts) types and clicks the
-// strings under `tour`.
+// Localized sample content for the website demo. The promo track and file examples are shared
+// with the README screenshots. The tour types the strings under `tour`.
 export type DemoLanguage = "zh" | "en";
 
 export const demoData = {
@@ -8,27 +7,30 @@ export const demoData = {
     sessions: [
       { title: "重做官网首页", cwd: "D:\\Projects\\fly-island-website", message: "正在把真实的小岛放进官网…" },
       { title: "修复剪贴板图片预览", cwd: "D:\\Projects\\fly-island", message: "已修复，回归页全部通过。" },
-      { title: "整理 3.1 发布说明", cwd: "D:\\Projects\\fly-island", message: "草稿写好了，要我按版本号提交吗？" },
+      { title: "整理 3.5 发布说明", cwd: "D:\\Projects\\fly-island", message: "草稿写好了，要我按版本号提交吗？" },
     ],
-    todos: ["整理 3.1 的需求", "回复设计评审邮件", "给官网换上新截图"],
-    clips: [
-      { text: "pnpm tauri build --no-bundle" },
-      { text: "https://island.flyliu.org", note: "官网" },
-      { text: "会议纪要：周四前确认 3.1 的范围" },
-      { text: "#151E2B 深蓝声场" },
-      { text: "官网首页的标题改成「常用的，就在上方」" },
-    ],
+    todos: ["整理下个版本的需求", "回复设计评审邮件", "给官网换上新截图"],
     qq: [
       { title: "产品群", body: "明天上午十点评审，记得带上新的原型。" },
       { title: "小林", body: "收到，文件我放到共享盘了。" },
       { title: "设计组", body: "新图标已经上传，大家看看。" },
       { title: "周末羽毛球", body: "阿杰：周六下午三点体育馆 3 号场，还差一个人，有空的举手～" },
       { title: "班级群", body: "班长：同学聚会定在 12 月 20 号，接龙报名截止到下周五。" },
-      { title: "测试组", body: "3.1 第一轮回归跑完了，两个小问题已经提单。" },
+      { title: "测试组", body: "第一轮回归跑完了，两个小问题已经提单。" },
       { title: "阿杰", body: "[图片] 你看这个配色是不是比上一版舒服？" },
+      { title: "桌面美化群", body: "阿北：@你 叠窗壁纸这版可以用了。" },
+      { title: "小夏", body: "[文件] 参考素材.zip" },
+      { title: "影视交流群", body: "阿蓝：[视频] 预告片来了！" },
+      { title: "陶子", body: "周日的电影票我已经买好了。" },
     ],
     wechat: [
       { contact: "项目协作组", body: "下午两点的方案评审改在三号会议室，记得带电脑。" },
+      { contact: "小满", body: "[图片]" },
+      { contact: "阿南", body: "[语音] 12 秒" },
+      { contact: "运营组", body: "小林：[文件] 十二月内容排期.pdf" },
+      { contact: "周末徒步群", body: "小岚：[位置] 云山公园南门" },
+      { contact: "陈乔", body: "[视频]" },
+      { contact: "朋友拼单群", body: "小果：[小程序] 周末团购清单" },
       { contact: "妈妈", body: "今晚做糖醋排骨，下班顺路买瓶生抽回来。" },
       { contact: "前端交流群", body: "新版组件库的文档和演示链接更新在群公告了。" },
       { contact: "快递驿站", body: "您的包裹已放入南门自提柜，取件码 5-2-401。" },
@@ -41,10 +43,14 @@ export const demoData = {
     mail: [
       {
         sender: "GitHub",
-        subject: "[fly-island] Release v3.0.8 is ready",
-        body: "你好，\n\nfly-island 3.0.8 已经发布：\n\n1. 「设置 → 关于」新增用户交流群。\n2. 调颜色时不再闪烁。\n3. 从岛上跳到已打开的微信会话不会再把它关掉。\n\n安装后会自动更新。",
+        subject: "[fly-island] Release v3.5.0 is ready",
+        body: "你好，\n\nFly Island 3.5.0 已发布。翻译的左右两侧都可以从 25 种语言中任选，展开小岛后可以按住 Ctrl 拖动位置，AI 会话列表也恢复了显示条数设置。",
         unread: true,
       },
+      { sender: "财务部", subject: "12 月报销指引", body: "本月报销将在下周三截止。请按附件中的指引核对凭证。", unread: true, attachment: "报销指引.pdf" },
+      { sender: "快递服务", subject: "你的包裹已签收", body: "包裹已送至前台，取件时请出示订单号。", unread: true },
+      { sender: "活动组", subject: "周末工作坊报名确认", body: "报名已确认。周六上午九点开始签到。", unread: false },
+      { sender: "社区周报", subject: "本周的三条产品更新", body: "本周更新了搜索、提醒和问答区。欢迎在社区分享使用体验。", unread: false },
       {
         sender: "设计评审",
         subject: "本周五设计评审议程",
@@ -60,7 +66,7 @@ export const demoData = {
       {
         sender: "小林",
         subject: "周报草稿，帮忙看看",
-        body: "嗨，\n\n这周的周报草稿在附件里，主要是 3.1 的进度和下周计划。有要补充的直接在文档里改就好。\n\n谢谢！",
+        body: "嗨，\n\n这周的周报草稿在附件里，主要是当前进度和下周计划。有要补充的直接在文档里改就好。\n\n谢谢！",
         unread: false,
       },
       {
@@ -70,15 +76,11 @@ export const demoData = {
         unread: false,
       },
     ],
-    shelf: ["季度报告.pdf", "截图 2026-11-10.png", "项目资料"],
-    songs: [
-      { title: "屏幕上沿", artist: "小岛乐队", album: "常用的", lyrics: ["风从屏幕上沿吹过", "把今天的待办收好", "歌声停在小岛上", "等你回来再展开", "一盏灯亮着就好"] },
-      { title: "收起之后", artist: "小岛乐队", album: "常用的", lyrics: ["窗口一层一层叠起", "你只要抬头看一眼", "该做的事都在上面", "做完就把它收好"] },
-    ],
+    bonusSong: { title: "收起之后", artist: "小岛乐队", album: "常用的", lyrics: ["窗口一层一层叠起", "你只要抬头看一眼", "该做的事都在上面", "做完就把它收好"] },
     translation: { offline: "官网演示不连接翻译服务。安装后，这里显示真实的译文。" },
     tour: {
       todo: "给官网录一段演示",
-      search: "官网",
+      search: "PDF",
       translate: "常用的，就在上方",
       translated: "Your essentials, up top",
     },
@@ -87,27 +89,30 @@ export const demoData = {
     sessions: [
       { title: "Redesign the website hero", cwd: "D:\\Projects\\fly-island-website", message: "Putting the real island on the website…" },
       { title: "Fix clipboard image previews", cwd: "D:\\Projects\\fly-island", message: "Fixed. Every regression page passes." },
-      { title: "Draft the 3.1 release notes", cwd: "D:\\Projects\\fly-island", message: "The draft is ready. Commit it under the version tag?" },
+      { title: "Draft the 3.5 release notes", cwd: "D:\\Projects\\fly-island", message: "The draft is ready. Commit it under the version tag?" },
     ],
-    todos: ["Scope the 3.1 release", "Reply to the design review", "New screenshots for the website"],
-    clips: [
-      { text: "pnpm tauri build --no-bundle" },
-      { text: "https://island.flyliu.org", note: "Website" },
-      { text: "Meeting notes: lock the 3.1 scope by Thursday" },
-      { text: "#151E2B deep blue" },
-      { text: "Website headline: Your essentials, up top" },
-    ],
+    todos: ["Scope the next release", "Reply to the design review", "New screenshots for the website"],
     qq: [
       { title: "Product team", body: "Review at ten tomorrow. Bring the new prototype." },
       { title: "Lin", body: "Got it, the files are on the shared drive." },
       { title: "Design", body: "The new icons are up, take a look." },
       { title: "Weekend badminton", body: "Jay: Court 3 at the gym, Saturday 3 PM. We need one more player!" },
       { title: "Class of 2018", body: "Reunion on Dec 20. Sign up in the thread by next Friday." },
-      { title: "QA", body: "First regression pass for 3.1 is done. Two small issues filed." },
+      { title: "QA", body: "The first regression pass is done. Two small issues filed." },
       { title: "Jay", body: "[Image] Does this palette feel better than the last one?" },
+      { title: "Desktop Setups", body: "Ash: @you The new wallpaper is ready to use." },
+      { title: "Xia", body: "[File] Reference assets.zip" },
+      { title: "Film Club", body: "Blue: [Video] The trailer is out!" },
+      { title: "Tao", body: "I booked our tickets for Sunday's screening." },
     ],
     wechat: [
       { contact: "Project Team", body: "The 2 PM review is moved to Room 3. Please bring your laptop." },
+      { contact: "Mandy", body: "[Image]" },
+      { contact: "Nan", body: "[Voice message] 12 sec" },
+      { contact: "Operations", body: "Lin: [File] December content calendar.pdf" },
+      { contact: "Weekend Hikers", body: "Lan: [Location] Cloud Mountain Park, south gate" },
+      { contact: "Qiao", body: "[Video]" },
+      { contact: "Group Buy", body: "Jamie: [Mini Program] Weekend order list" },
       { contact: "Mom", body: "Making ribs tonight. Could you pick up some soy sauce on your way home?" },
       { contact: "Dev Community", body: "Updated the component library docs and demo links in the group notice." },
       { contact: "Parcel Locker", body: "Your package is ready in locker 5-2-401 at the south gate." },
@@ -120,10 +125,14 @@ export const demoData = {
     mail: [
       {
         sender: "GitHub",
-        subject: "[fly-island] Release v3.0.8 is ready",
-        body: "Hi,\n\nfly-island 3.0.8 is out:\n\n1. Settings → About now has the community group.\n2. Colours no longer flicker while you pick them.\n3. Jumping to a WeChat chat that is already open no longer closes it.\n\nInstalled copies update themselves.",
+        subject: "[fly-island] Release v3.5.0 is ready",
+        body: "Hi,\n\nFly Island 3.5.0 is out. Pick from 25 languages on either side of the translator, Ctrl-drag the expanded island to move it, and choose how many AI sessions appear in the list.",
         unread: true,
       },
+      { sender: "Finance", subject: "December reimbursement guide", body: "Please submit your receipts by next Wednesday. Check the attached guide before filing.", unread: true, attachment: "Reimbursement guide.pdf" },
+      { sender: "Delivery Service", subject: "Your parcel has arrived", body: "Your parcel is at the front desk. Have your order number ready for pickup.", unread: true },
+      { sender: "Events Team", subject: "Weekend workshop registration confirmed", body: "You're on the list. Check-in starts at 9 AM on Saturday.", unread: false },
+      { sender: "Community Digest", subject: "Three product updates this week", body: "Search, reminders and the Q&A area received updates. Let us know how they feel.", unread: false },
       {
         sender: "Design Review",
         subject: "Agenda for Friday's design review",
@@ -139,7 +148,7 @@ export const demoData = {
       {
         sender: "Lin",
         subject: "Weekly report draft, mind a look?",
-        body: "Hey,\n\nThis week's report draft is attached: mostly 3.1 progress and next week's plan. Feel free to edit the doc directly.\n\nThanks!",
+        body: "Hey,\n\nThis week's report draft is attached: current progress and next week's plan. Feel free to edit the doc directly.\n\nThanks!",
         unread: false,
       },
       {
@@ -149,15 +158,11 @@ export const demoData = {
         unread: false,
       },
     ],
-    shelf: ["Quarterly report.pdf", "Screenshot 2026-11-10.png", "Project files"],
-    songs: [
-      { title: "Up Top", artist: "The Islanders", album: "Essentials", lyrics: ["Wind across the top edge", "Tuck today's list away", "A song rests on the island", "Open it when you're back", "One small light is enough"] },
-      { title: "Tucked Away", artist: "The Islanders", album: "Essentials", lyrics: ["Windows stacking up", "Just look up once", "Everything you need is there", "Then tuck it away"] },
-    ],
+    bonusSong: { title: "Tucked Away", artist: "The Islanders", album: "Essentials", lyrics: ["Windows stacking up", "Just look up once", "Everything you need is there", "Then tuck it away"] },
     translation: { offline: "The website demo isn't connected to a translation service. Once installed, the real translation shows here." },
     tour: {
       todo: "Record a demo for the website",
-      search: "website",
+      search: "PDF",
       translate: "Your essentials, up top",
       translated: "常用的，就在上方",
     },

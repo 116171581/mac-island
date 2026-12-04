@@ -46,7 +46,7 @@
 │   ├── nsis/            # NSIS 安装器钩子（installerHooks）：把「已安装的应用」里显示的发布者改写为 flyl1u
 │   ├── resources/       # 随安装包附带的第三方文件：网易云进度插件（GPL-3.0，原样附带，含许可证与源码链接）
 │   └── tauri.conf.json  # 窗口、更新、打包配置
-├── web-demo/            # 官网的小岛实时演示：真实 IslandApp + 演示数据 mock + 模拟鼠标；`pnpm build:web-demo` 构建，官网仓库的 scripts/sync-island-demo.mjs 同步过去
+├── web-demo/            # 官网的小岛实时演示：真实 IslandApp + 演示数据 mock + 模拟鼠标；`pnpm build:web-demo` 构建，官网仓库的 scripts/sync-island-demo.mjs 同步过去。shots.html 是同一套演示数据上的 README 截图页
 ├── tests/               # unit/ 前端单元测试、scripts/ 脚本测试（node:test，*.test.mjs）；regression/ 浏览器回归页（*.html + *.tsx）
 ├── scripts/             # release/ 发布、签名与 latest.json 生成；根目录放开发流程脚本：行数检查、浏览器回归页运行器（run-regression.mjs）、dev 前停止运行中的岛屿
 ├── docs/                # 专题文档（功能说明放在根目录）；architecture/ 架构，investigations/ 排查记录，releases/ 发布说明（v3 起），assets/ README 配图
@@ -65,12 +65,14 @@
 | 桌面开发模式 | `pnpm tauri dev` |
 | 类型检查并构建前端 | `pnpm build` |
 | 构建官网实时演示 | `pnpm build:web-demo`（写到 `dist-web-demo/`；岛的界面或 Tauri 命令变了之后，到官网仓库运行 `node scripts/sync-island-demo.mjs`） |
-| 前端单元测试 | `pnpm test`（即 `node --test "tests/**/*.test.mjs"`） |
+| 重拍 README 截图 | `node scripts/readme-screenshots.mjs [文件名中的词]`（自带 Vite 和无头 Chrome / Edge，中英两套写到 `docs/assets/screenshots/`；`memory.webp` 是真实任务管理器截图，不会被覆盖） |
+| 前端单元测试 | `pnpm test`（即 `node --test --test-concurrency=8 "tests/**/*.test.mjs"`；默认的“核数 − 1”个进程在多核小内存机器上反而更慢） |
 | 前端静态检查 | `pnpm lint`（ESLint，配置见 `eslint.config.js`） |
 | 文件行数检查 | `pnpm check:size` |
 | 回归页类型检查 | `pnpm check:tests-types`（`tsconfig.tests.json`，检查 `tests/regression/*.tsx`） |
-| 浏览器回归页 | `pnpm test:regression [页面名中的词]`（自带 Vite，用无头 Chrome / Edge 跑 `tests/regression/` 下全部回归页并汇总结果，约 20 秒） |
+| 浏览器回归页 | `pnpm test:regression [页面名中的词]`（自带 Vite，用无头 Chrome / Edge 跑 `tests/regression/` 下全部回归页并汇总结果。按每 4 个逻辑核心 1 路、每 6 GB 内存 1 路取较小值并行（最多 6 路，见 `scripts/machine-budget.mjs`）；`--workers=N` 或 `REGRESSION_WORKERS` 可改，并行时失败的页面会单独重跑一次并在结尾列出。带页面名过滤时几十秒内完成） |
 | 提交前总检查 | `pnpm check`（类型检查 + 回归页类型检查 + lint + 行数检查 + 单元测试） |
+| 并行验证 | `pnpm verify`（并行跑前端检查、浏览器回归、Rust 测试和桌面构建；可指定 `frontend`、`regression`、`native`、`desktop` 中的一项或多项。整套以低于正常的优先级运行；内存不足 32 GB 时几个 Cargo 构建改为依次进行，每个构建的编译进程数按核数和内存取较小值，`CARGO_BUILD_JOBS` 可覆盖） |
 | Rust 单元测试 | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | 仅生成 release 可执行文件 | `pnpm tauri build --no-bundle`（写到 `src-tauri/target/release`） |
 | 完整打包 | `pnpm tauri build` |
@@ -121,6 +123,8 @@
 ## 通用开发约定
 
 - 优先复用现有组件、类型、工具函数和 CSS class；不为小改动引入新的抽象层。
+- 内置功能和插件在收起岛上新增的独立显示项，必须接入「外观 → 岛上的排列」，允许拖动和隐藏。布局适配及兼容要求见 [src/AGENTS.md](src/AGENTS.md)。
+- 任何修改岛屿外观的设置都要通过现有预览机制更新屏幕上的真实小岛，包括放在其他功能页里的图标、颜色、尺寸和布局设置。贴边的岛屿应短暂露出，预览结束后恢复原状态。滑块在独立设置窗口中随拖动更新，内嵌设置在不打断操作的时机显示真实预览。验收时覆盖正常显示和贴边状态。
 - 前端状态继续用 `localStorage` 持久化，除非需求明确要求迁移到文件、数据库或云同步。
 - 新增 Tauri 命令时，同步更新 Rust handler、前端类型化封装和必要的权限配置（细则见子目录规则）。
 - 修改窗口大小、定位、透明度、置顶、托盘或注册表逻辑时，要同时考虑折叠态、展开态、贴边收起和托盘隐藏。
@@ -140,10 +144,12 @@
 | 发布相关 | 完整的 `pnpm tauri build` |
 
 - 改动岛屿、消息、设置窗口等界面组件或它们的 `api.ts` 类型时，再运行 `pnpm test:regression`；回归页的 mock 落后于代码时页面会失败，要同步更新。其余界面或窗口行为在风险需要时用 `pnpm tauri dev` 手动检查。
+- 跑回归一律用并行：直接运行 `pnpm test:regression`（默认按 CPU 核数和内存决定并行路数），不要用 `--workers=1` 或 `REGRESSION_WORKERS=1` 改成串行。性能页 `shapePerf` 和 4 核 CI 由运行器自动串行，不用手动处理。结尾列出的“单独重跑后才通过”的页面要在结果中如实说明。
 - 不得因为构建耗时而跳过必要验证。必要构建失败或受环境阻塞时，必须明确报告原因，不得把未完成的验证描述为已验证。
 
 ## Git 与协作
 
+- 发版的版本号只加最后一位（3.5.1 → 3.5.2，到 9 后才进位：3.4.9 → 3.5.0），不自行跳中间位或主版本，除非用户明确指定；细则见 `docs/updater.md`。
 - Rust 版本固定在 `rust-toolchain.toml`（CI 的 `ci.yml` 写同一个版本，改时一起改），本机和 CI 用同一个编译器，本机 clippy 通过 CI 也会通过。
 - 修改前先查看 `git status --short`，不要覆盖用户已有改动。
 - 不要使用 `git reset --hard`、`git checkout --` 等破坏性命令，除非用户明确要求。
