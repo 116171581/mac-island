@@ -8,6 +8,7 @@ import type { MusicShortcuts } from "../../src/features/media/shortcuts";
 
 let revision = 0;
 export const commands: string[] = [];
+export const todoIconTemplate = { location: null as string | null };
 let workbuddy: WorkbuddyState = { status: "signedOut" };
 export async function setMockWorkbuddy(state: WorkbuddyState) {
   workbuddy = state;
@@ -43,6 +44,10 @@ mockIPC((command, payload) => {
     case "search_weather_cities": return [{ name: "北京 · 中国", latitude: 39.9, longitude: 116.4 }];
     case "locate_weather": return { location: { name: "深圳市 · 广东省", latitude: 22.54, longitude: 114.06 }, source: "windows" };
     case "get_current_weather": return { temperature: 23, code: 2, observedAt: Date.now(), fetchedAt: Date.now() };
+    case "get_notification_capture_config": return { enabled: false, captureSound: "off", apps: [] };
+    case "get_captured_notifications":
+    case "get_notification_history":
+    case "list_notification_app_entries": return [];
     case "get_workbuddy_usage": {
       if (args.refreshNow) return setMockWorkbuddy({ status: "connected", usage: { remaining: 50, total: 500, updatedAt: Date.now() } }).then(() => workbuddy);
       return workbuddy;
@@ -73,6 +78,7 @@ mockIPC((command, payload) => {
     case "set_media_shortcuts": mediaShortcutCalls.push({ enabled: Boolean(args.enabled), shortcuts: args.shortcuts as MusicShortcuts }); return null;
     case "set_launch_at_startup": return null;
     case "get_default_todo_save_directory": return "";
+    case "save_todo_icon_template": return todoIconTemplate.location;
     case "get_clipboard_history": return { settings: clipboardSettings, items: [] };
     case "set_clipboard_history_settings":
       clipboardSettings = { ...clipboardSettings, ...(args.settings as object | undefined) };

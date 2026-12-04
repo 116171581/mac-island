@@ -3,10 +3,10 @@ import "../../src/styles/base.css";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { emit } from "@tauri-apps/api/event";
 import { I18nProvider, TRANSLATIONS } from "../../src/i18n";
 import { ScreenshotWindow } from "../../src/windows/screenshot/ScreenshotWindow";
 import { drawAnnotation } from "../../src/features/screenshot/annotations";
+import { armScreenshot, framesTaken, takeFrame } from "./screenshotArm";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(window, "devicePixelRatio", { value: 1, configurable: true });
@@ -14,19 +14,10 @@ const lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : 
 localStorage.setItem("fly-island-locale", lang);
 const t = TRANSLATIONS[lang].screenshot;
 mockWindows("screenshot");
-let exported = "", dismissed = 0, captures = 0, fontEnumerations = 0;
+let exported = "", dismissed = 0, fontEnumerations = 0;
 mockIPC((command, payload) => {
   const args = (payload ?? {}) as Record<string, unknown>;
-  if (command === "screenshot_window_rect") return [0, 0, innerWidth, innerHeight];
-  if (command === "screenshot_raw") {
-    captures++;
-    const frame = new ArrayBuffer(8 + innerWidth * innerHeight * 4);
-    new DataView(frame).setUint32(0, innerWidth, true); new DataView(frame).setUint32(4, innerHeight, true);
-    const data = new Uint8Array(frame, 8);
-    for (let i = 0; i < data.length; i += 4) { data[i] = data[i + 1] = data[i + 2] = 242; data[i + 3] = 255; }
-    return frame;
-  }
-  if (command === "screenshot_windows") return [[40, 40, 640, 390], [700, 70, 1100, 500]];
+  if (command === "screenshot_frame") return takeFrame(payload);
   if (command === "screenshot_fonts") { fontEnumerations++; return ["Segoe UI", "Consolas", "Arial"]; }
   if (command === "screenshot_dismiss") { dismissed++; return null; }
   if (command === "screenshot_copy_png") { exported = String(args.pngBase64); return Promise.reject("keep open for inspection"); }
@@ -59,7 +50,11 @@ const setValue = async (target: HTMLTextAreaElement | HTMLInputElement | HTMLSel
 const root = createRoot(document.getElementById("root")!);
 await act(async () => root.render(<I18nProvider><ScreenshotWindow /></I18nProvider>));
 for (let cycle = 0; cycle < 5; cycle++) {
-  await act(async () => { await emit("screenshot-arm"); await wait(); });
+  await act(async () => {
+    await armScreenshot({ width: innerWidth, height: innerHeight, windows: [[40, 40, 640, 390], [700, 70, 1100, 500]],
+      paint: (data) => { for (let i = 0; i < data.length; i += 4) { data[i] = data[i + 1] = data[i + 2] = 242; data[i + 3] = 255; } } });
+    await wait();
+  });
   const overlay = document.querySelector(".screenshot-overlay")!;
   await pointer(overlay, "pointermove", 100, 100);
   check(document.querySelectorAll(".screenshot-hover").length === 1 && !document.querySelector(".screenshot-selection"), `cycle ${cycle}: one candidate before confirmation`);
@@ -72,7 +67,7 @@ for (let cycle = 0; cycle < 5; cycle++) {
   check(pixel[0] === 242 && pixel[3] === 255, `cycle ${cycle}: original source pixels unchanged`);
   if (cycle < 4) await key(window, "Escape");
 }
-check(captures === 5 && dismissed === 4, "repeat sessions request a new raw frame each time");
+check(framesTaken === 5 && dismissed === 4, "repeat sessions take a new frozen frame each time");
 check(fontEnumerations === 1, "rapid repeated screenshots enumerate installed fonts only once");
 await pressButton(t.toolText);
 await pointer(document.querySelector(".screenshot-canvas")!, "pointerdown", 120, 120);
@@ -110,7 +105,7 @@ const upright = textContext.getImageData(0, 0, 500, 100).data;
 textContext.clearRect(0, 0, 500, 100); drawAnnotation(textContext, {...chinese, italic: true}, 1);
 const italic = textContext.getImageData(0, 0, 500, 100).data;
 check(upright.some((value, index) => value !== italic[index]), "Microsoft YaHei italic produces visibly different exported pixels");
-await pressButton(t.copyAndClose);
+await pressButton(t.complete);
 const image = new Image(); image.src = `data:image/png;base64,${exported}`; await image.decode();
 const output = document.createElement("canvas"); output.width = image.width; output.height = image.height;
 const context = output.getContext("2d")!; context.drawImage(image, 0, 0);
@@ -118,7 +113,7 @@ const pixels = context.getImageData(110, 110, 600, 100).data;
 let bluePixels = 0;
 for (let index = 0; index < pixels.length; index += 4) if (pixels[index + 2] > pixels[index] + 50) bluePixels++;
 check(bluePixels > 100, "copy includes active text with the chosen font/format/color before committing");
-await pressButton(t.toolMove);
+await pressButton(t.toolText);
 check(!document.querySelector(".screenshot-text-input"), "changing tools commits the formatted text");
 await pointer(document.querySelector(".screenshot-canvas")!, "pointerdown", 135, 135);
 await pointer(document.querySelector(".screenshot-canvas")!, "pointerup", 135, 135);

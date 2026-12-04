@@ -4,23 +4,51 @@ import { act, StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/styles/tokens.css";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "../../src/i18n";
+import { NATIVE_PLUGINS_KEY } from "../../src/features/plugins/native";
 import { SettingsSidebar } from "../../src/windows/settings/SettingsSidebar";
+import { SettingsSearchField } from "../../src/windows/settings/SettingsSearchField";
 import { settingsCategoryFor, type SettingsCategory } from "../../src/windows/settings/categories";
+import type { SettingsSearchController } from "../../src/windows/settings/useSettingsSearch";
 
+const query = new URLSearchParams(location.search);
+const manual = query.has("page");
 const savedLocale = localStorage.getItem(LOCALE_STORAGE_KEY);
+const savedPlugins = localStorage.getItem(NATIVE_PLUGINS_KEY);
 localStorage.setItem(LOCALE_STORAGE_KEY, "zh-CN");
+// The regression runner reuses each browser's storage; this fixture expects the base sidebar.
+if (!manual) localStorage.setItem(NATIVE_PLUGINS_KEY, "[]");
 window.addEventListener("beforeunload", () => {
   if (savedLocale === null) localStorage.removeItem(LOCALE_STORAGE_KEY);
   else localStorage.setItem(LOCALE_STORAGE_KEY, savedLocale);
+  if (manual) return;
+  if (savedPlugins === null) localStorage.removeItem(NATIVE_PLUGINS_KEY);
+  else localStorage.setItem(NATIVE_PLUGINS_KEY, savedPlugins);
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let opened: SettingsCategory[] = [];
+const noop = () => {};
+const search: SettingsSearchController = {
+  query: "",
+  searching: false,
+  loading: false,
+  results: [],
+  activeIndex: 0,
+  inputRef: { current: null },
+  onChange: noop,
+  clear: noop,
+  move: noop,
+  setActiveIndex: noop,
+  open: noop,
+  openActive: noop,
+  titleFor: () => "",
+};
 function Sidebar({ start }: { start: SettingsCategory }) {
   const [category, setCategory] = useState<SettingsCategory>(start);
   return (
     <SettingsSidebar
       category={category}
+      searchField={<SettingsSearchField search={search} />}
       onCategoryChange={(next) => {
         opened.push(next);
         setCategory(next);
@@ -47,13 +75,14 @@ const element = <T extends Element = HTMLElement>(selector: string) => {
 };
 const listed = () => [...host.querySelectorAll<HTMLElement>(".settings-sidebar__item[data-category]")].map((item) => item.dataset.category!);
 try {
-  await mount(settingsCategoryFor(new URLSearchParams(location.search).get("page") ?? "") ?? "general");
-  if (new URLSearchParams(location.search).has("page")) throw "manual";
+  await mount(settingsCategoryFor(query.get("page") ?? "") ?? "general");
+  if (manual) throw "manual";
 
   const groups = () => [...host.querySelectorAll<HTMLElement>(".settings-sidebar__group")].map((group) => group.getAttribute("aria-label")).filter(Boolean);
   check(groups().join("|") === "基础|功能|AI Agent" && !host.querySelector(".settings-sidebar__heading"),
     "Pages sit in three named groups (Plugins and About after them), set apart by space rather than visible headings");
-  check(!host.querySelector("input, button[aria-expanded]"), "No search box and nothing to fold");
+  check(host.querySelector(".settings-search-field__input") && !host.querySelector("button[aria-expanded]"),
+    "The sidebar starts with a search field and has nothing to fold");
   check(listed().join() === "general,appearance,todos,music,translation,clipboard,messages,agents,agentConnect,plugins,about",
     "Every page is listed once, in sidebar order");
   const listGroups = [...host.querySelectorAll<HTMLElement>(".settings-sidebar__list .settings-sidebar__group")];

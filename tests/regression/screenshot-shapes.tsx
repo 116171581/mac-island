@@ -3,9 +3,9 @@ import "../../src/styles/base.css";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { emit } from "@tauri-apps/api/event";
 import { I18nProvider, TRANSLATIONS } from "../../src/i18n";
 import { ScreenshotWindow } from "../../src/windows/screenshot/ScreenshotWindow";
+import { armScreenshot, takeFrame } from "./screenshotArm";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // Keep annotation pixel samples independent of the computer running this baseline fixture.
@@ -17,13 +17,7 @@ mockWindows("screenshot");
 let exported = "";
 mockIPC((command, payload) => {
   const args = (payload ?? {}) as Record<string, unknown>;
-  if (command === "screenshot_window_rect") return [0, 0, innerWidth, innerHeight];
-  if (command === "screenshot_raw") {
-    const frame = new ArrayBuffer(8 + innerWidth * innerHeight * 4);
-    new DataView(frame).setUint32(0, innerWidth, true); new DataView(frame).setUint32(4, innerHeight, true);
-    new Uint8Array(frame, 8).fill(220); return frame;
-  }
-  if (command === "screenshot_windows") return [];
+  if (command === "screenshot_frame") return takeFrame(payload);
   if (command === "screenshot_fonts") return ["Segoe UI"];
   if (command === "screenshot_copy_png") { exported = String(args.pngBase64); return Promise.reject("test keeps editor open"); }
   return null;
@@ -41,9 +35,9 @@ const button = (label: string) => [...document.querySelectorAll<HTMLButtonElemen
 const click = async (label: string) => { await act(async () => button(label).click()); };
 const root = createRoot(document.getElementById("root")!);
 await act(async () => root.render(<I18nProvider><ScreenshotWindow /></I18nProvider>));
-await act(async () => { await emit("screenshot-arm"); await new Promise((resolve) => setTimeout(resolve, 50)); });
+await act(async () => { await armScreenshot({ width: innerWidth, height: innerHeight }); await new Promise((resolve) => setTimeout(resolve, 50)); });
 await drag(document.querySelector(".screenshot-overlay")!, 40, 40, 940, 560);
-await click(t.toolShape);
+await click(t.shapeRect);
 const canvas = document.querySelector<HTMLCanvasElement>(".screenshot-canvas")!;
 const pixel = (x: number, y: number) => [...canvas.getContext("2d")!.getImageData(x, y, 1, 1).data];
 const fill = () => document.querySelector<HTMLInputElement>(`[aria-label="${t.fillShape}"]`)!;
@@ -59,7 +53,9 @@ await act(async () => fill().click());
 check(pixel(140, 110)[3] === 0, "uncheck restores the same rectangle to outline");
 const beforeWheel = bounds();
 await act(async () => canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 })));
-check(document.querySelector<HTMLInputElement>(`[aria-label="${t.lineWidthLabel}"]`)?.value === "4" && bounds() === beforeWheel, "plain wheel changes selected line width and keeps geometry");
+const widths = document.querySelector<HTMLElement>(`[aria-label="${t.lineWidthLabel}"]`)!;
+check(widths.title === t.lineWidth(4) && widths.querySelector("[aria-pressed=true]")?.getAttribute("aria-label") === `${t.lineWidthLabel} 3`
+  && bounds() === beforeWheel, "plain wheel changes selected line width, keeps geometry and shows the nearest size step");
 await drag(node("se"), 280, 220, 320, 240);
 check(node("se").style.left === "315px" && node("se").style.top === "235px", "corner handle resizes existing rectangle");
 await drag(node("e"), 320, 170, 350, 190);
@@ -79,7 +75,7 @@ await drag(canvas, 430, 220, 430, 220);
 check(document.querySelectorAll(".screenshot-node").length === 8 && pixel(470, 180)[3] === 0, "existing ellipse can be reselected without switching tools");
 await act(async () => fill().click());
 check(pixel(470, 180)[3] === 255, "existing ellipse becomes a solid color block");
-await click(t.copyAndClose);
+await click(t.complete);
 const image = new Image(); image.src = `data:image/png;base64,${exported}`;
 await image.decode();
 const copyCanvas = document.createElement("canvas"); copyCanvas.width = image.width; copyCanvas.height = image.height;

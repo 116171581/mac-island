@@ -10,6 +10,7 @@ import { I18nProvider } from "../../src/i18n";
 import type { MediaState } from "../../src/features/media/api";
 import { DEFAULT_MEDIA_STATE } from "../../src/features/media/mediaState";
 import { MusicPlayerPanel } from "../../src/features/media/MusicPlayerPanel";
+import { MediaCompatibilitySection } from "../../src/features/media/MediaCompatibilitySection";
 
 Object.assign(globalThis, { isTauri: true, IS_REACT_ACT_ENVIRONMENT: true });
 localStorage.setItem("fly-island-locale", "zh-CN");
@@ -70,7 +71,11 @@ function track(title: string, positionMs: number, playing = false): MediaState {
   };
 }
 
-async function render(mediaState: MediaState, lyricsSettings: Omit<typeof ONLINE, "lyricWordFill"> & { lyricWordFill?: boolean } = ONLINE) {
+async function render(
+  mediaState: MediaState,
+  lyricsSettings: Omit<typeof ONLINE, "lyricWordFill"> & { lyricWordFill?: boolean } = ONLINE,
+  waitMs = 60,
+) {
   await act(async () => {
     root.render(
       <StrictMode><I18nProvider>
@@ -79,7 +84,7 @@ async function render(mediaState: MediaState, lyricsSettings: Omit<typeof ONLINE
           onCalibrate={(positionMs) => calibrations.push(positionMs)} lyricsSettings={lyricsSettings} />
       </I18nProvider></StrictMode>,
     );
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
   });
 }
 
@@ -89,7 +94,11 @@ function check(condition: unknown, label: string) {
 }
 
 const view = () => document.querySelector<HTMLElement>(".lyrics-view");
-const lines = () => [...document.querySelectorAll<HTMLElement>(".lyrics-view__line")].map((line) => line.textContent);
+const visibleRows = () => [...document.querySelectorAll<HTMLElement>(".lyrics-view__line:not([data-lyric-offscreen])")];
+const lines = () => visibleRows().map((line) => line.textContent);
+const matrixOf = (element: HTMLElement) => new DOMMatrixReadOnly(getComputedStyle(element).transform);
+const translateYOf = (element: HTMLElement) => matrixOf(element).m42;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const settle = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 // Layout size: a paused cover is drawn a little smaller (scale), which getBoundingClientRect includes.
@@ -115,7 +124,14 @@ if (new URLSearchParams(location.search).get("view") === "diagnostic") {
   const query = queries[queries.length - 1];
   check(query.title === "晴天" && query.artist === "周杰伦" && query.album === "叶惠美" && query.durationMs === 269_000 && query.online === true, "按歌名、歌手、专辑和时长查找");
   const current = document.querySelector<HTMLElement>(".lyrics-view__line--current")!;
-  check(getComputedStyle(current).fontSize === "18px" && getComputedStyle(document.querySelector(".lyrics-view__line--side")!).fontSize === "13px", "当前句更大更亮");
+  const side = document.querySelector<HTMLElement>(".lyrics-view__line--side:not([data-lyric-offscreen])")!;
+  check(
+    getComputedStyle(current).fontSize === "18px"
+    && Math.abs(matrixOf(current).a - 1) < 0.01
+    && Math.abs(matrixOf(side).a * 18 - 13) < 0.2
+    && current.getBoundingClientRect().height > side.getBoundingClientRect().height,
+    "当前句更大更亮",
+  );
   const lyricsBox = box(".lyrics-view");
   const page = box(".music-player");
   check(getComputedStyle(current).textAlign === "center" && Math.abs((lyricsBox.left + lyricsBox.right) / 2 - (page.left + page.right) / 2) < 1,
@@ -123,14 +139,43 @@ if (new URLSearchParams(location.search).get("view") === "diagnostic") {
   const fill = () => getComputedStyle(document.querySelector(".music-progress__fill")!).backgroundColor;
   check(fill() !== "rgb(236, 236, 242)", "进度条用封面的颜色");
 
-  await render(track("晴天", 10_000));
+  const nextLine = visibleRows()[2];
+  const startCurrentY = translateYOf(current);
+  const nextCenter = nextLine.getBoundingClientRect().top + nextLine.getBoundingClientRect().height / 2;
+  await render(track("晴天", 10_000), ONLINE, 0);
   const long = document.querySelector<HTMLElement>(".lyrics-view__line--current")!;
+  check(long === nextLine && visibleRows()[0] === current, "换句时下一句向上滑到中间，当前句滑到上一行");
+  await settle(100);
+  const midCurrentY = translateYOf(current);
+  const midNextY = translateYOf(long);
+  check(
+    current.isConnected && visibleRows()[0] === current
+    && (reducedMotion ? Math.abs(midCurrentY + 23) < 0.5 : midCurrentY < startCurrentY - 1 && midCurrentY > -22.5 && midNextY > 0.5 && midNextY < 22.5),
+    "换句后约 100ms 原当前行保持同一节点且 translateY 处于起点与终点之间",
+  );
+  await settle(400);
+  check(Math.abs(translateYOf(current) + 23) < 0.5 && Math.abs(translateYOf(long)) < 0.5, "换句约 500ms 后到达终点位置");
+  const currentCenter = long.getBoundingClientRect().top + long.getBoundingClientRect().height / 2;
+  check(nextCenter - currentCenter > 20, "展开歌词页中的下一句沿同一列向上移动一行");
   check(long.scrollWidth > long.clientWidth && fixture.scrollWidth <= fixture.clientWidth, "长句单行省略，不撑宽页面");
   const card = box(".music-player");
   check(box(".music-player__head").bottom <= box(".music-player__lyrics").top && box(".music-player__lyrics").bottom <= box(".music-progress").top &&
-    box(".music-progress").bottom <= box(".music-player__controls").top && box(".music-player__controls").bottom <= card.bottom + 0.5 && card.height <= 234.5,
-    "歌名、歌词、进度条、播放按钮从上到下排好，都完整放在 234px 高的页面里");
+    box(".music-progress").bottom <= box(".music-player__controls").top && Math.abs(box(".music-player__controls").bottom - (card.bottom + 8)) < 0.5 && card.height <= 234.5,
+    "歌名、歌词、进度条、播放按钮从上到下排好，播放按钮下移 8px 用掉岛的部分底部留白");
   check(box(".music-player__artwork").right <= box(".music-player__meta").left, "封面在左，歌名和歌手在右");
+
+  // Jump across 3 lines (index 1 -> 4): snap directly into place without long-distance flight.
+  await render(track("晴天", 6000));
+  await settle(400);
+  await render(track("晴天", 16_000), ONLINE, 0);
+  await settle(50);
+  const jumpedLines = [...document.querySelectorAll<HTMLElement>(".lyrics-view__line")];
+  check(
+    lines()[1] === "刮风这天"
+    && jumpedLines.every((line) => line.getAnimations().every((anim) => !(anim instanceof CSSTransition && anim.transitionProperty === "transform")))
+    && jumpedLines.every((line) => Math.abs(translateYOf(line) - Number(line.style.getPropertyValue("--lyrics-slot")) * 23) < 0.5),
+    "跨 3 行跳转时直接到位，没有元素处于长距离位移动画中",
+  );
 
   await render(track("晴天", 13_500));
   check(lines()[1] === "♪", "间奏的空行显示音符");
@@ -181,7 +226,7 @@ if (new URLSearchParams(location.search).get("view") === "diagnostic") {
   // Word-timed lines (Kugou KRC, enhanced LRC) fill word by word.
   await render(track("Believe", 1500));
   const words = () => [...document.querySelectorAll<HTMLElement>(".lyrics-view__word")];
-  const fillX = (word: HTMLElement) => getComputedStyle(word).backgroundPosition.split(" ")[0];
+  const fillX = (word: HTMLElement) => getComputedStyle(word).maskPosition.split(" ")[0];
   check(words().map((word) => word.textContent).join("|") === "Oh |I |believe" && lines()[1] === "Oh I believe" && lines()[2] === "in yesterday",
     "逐字时间的歌词按字分开，整句文字不变");
   check(parseFloat(fillX(words()[0])) === 0 && fillX(words()[2]) === "100%" && fillX(words()[1]) !== fillX(words()[0]) && fillX(words()[1]) !== "100%",
@@ -244,7 +289,8 @@ if (new URLSearchParams(location.search).get("view") === "diagnostic") {
   const link = box(".media-notice__link");
   check(Math.abs((primary.top + primary.bottom) / 2 - (link.top + link.bottom) / 2) <= 2, "一键启用和了解详情在同一条线上居中对齐");
   await act(async () => installButton().click());
-  check(installButton().disabled && installButton().textContent?.includes("下载"), "pending installation disables action and shows download phase");
+  // The bundled files need no download: the pending install starts on "verifying", not "downloading".
+  check(installButton().disabled && installButton().textContent?.includes("校验"), "pending installation disables action and shows the verifying phase");
   await act(async () => failInstall!({ kind: "NeedsClose", detail: "cloudmusic.exe is running" }));
   const alert = () => document.querySelector(".media-notice [role=alert]")?.textContent ?? "";
   check(alert().includes("需要先关闭网易云音乐") && !alert().includes("cloudmusic.exe") && alert().includes("关闭网易云并继续"),
@@ -256,7 +302,7 @@ if (new URLSearchParams(location.search).get("view") === "diagnostic") {
     "装好后提示重启，不再显示一键启用");
   await act(async () => document.querySelector<HTMLButtonElement>(".media-notice__inline-action")!.click());
   check(closes.join() === "false,true" && document.querySelector(".media-notice [role=status]")?.textContent?.includes("已重启"), "立即重启网易云：结束后重新打开");
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>("button.lyrics-view__line--clickable")];
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("button.lyrics-view__line--clickable:not([inert])")];
   check(buttons.length === 3 && buttons.every((button) => button.getAttribute("aria-label")?.startsWith("校准进度到")), "估算歌词每行可用键盘操作且有校准标签");
   await act(async () => buttons[0].click());
   check(calibrations[calibrations.length - 1] === 1000, "点击歌词按行时间校准本地秒表");
@@ -294,6 +340,23 @@ if (new URLSearchParams(location.search).get("view") === "diagnostic") {
     "没有在播放时是一张静止的唱片和一句说明，没有空的封面、进度条和播放键");
   check(document.querySelector<HTMLButtonElement>(".music-idle__resume")?.textContent === "继续播放" && fixture.scrollWidth <= fixture.clientWidth,
     "空状态只留一个“继续播放”，不撑宽页面");
+  const netease = { ...diagnosticPlayers[0], label: "NetEase Music" };
+  const lx = (sourceAppId: string) => ({ ...netease, sourceAppId, label: "LX Music", status: "noTimeline" });
+  const originalLx = lx("cn.toside.music.desktop");
+  const lxN = lx("cn.toside.music.desktop.netease");
+  for (const [index, players] of [[originalLx], [lxN], [originalLx, lxN], [lxN, netease]].entries()) {
+    diagnosticPlayers.splice(0, diagnosticPlayers.length, ...players);
+    await act(async () => { root.render(<I18nProvider><MediaCompatibilitySection key={index} /></I18nProvider>); });
+    // Diagnostics are shared across panels and refreshed at most once every five seconds.
+    await settle(5200);
+    const rows = [...fixture.querySelectorAll<HTMLElement>(".settings-row")];
+    const lxRows = rows.filter((row) => row.querySelector(".settings-row__title")?.textContent === "LX Music");
+    check(lxRows.length === players.filter((player) => player.label === "LX Music").length &&
+      lxRows.every((row) => !row.querySelector(".settings-row__control")),
+      `兼容性组合 ${index + 1}：LX 与 LX-N 独立显示且不提供网易云插件操作`);
+    check(rows.length === lxRows.length + 1 && rows.filter((row) => row.querySelector(".settings-row__control button")).length === 1,
+      `兼容性组合 ${index + 1}：保留且只保留一个网易云插件入口`);
+  }
   // Leave the page on a playing song with lyrics, for a look by eye.
   await render(track("晴天", 6000, true));
 

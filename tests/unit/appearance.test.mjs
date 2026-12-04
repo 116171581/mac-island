@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_SETTINGS,
+  glassCaptureBlur,
   hexToRgba,
   isSameSettings,
   normalizeSettings,
@@ -20,7 +21,8 @@ test("installed fonts preserve legacy modes and safely fall back for missing gly
   assert.equal(custom.localFontFamily, "Microsoft YaHei");
   assert.deepEqual(localIslandFontStyle(custom), {
     "--font-ui": '"Microsoft YaHei", var(--font-system)',
-    fontFamily: "var(--font-ui)",
+    "--island-font-family": '"Microsoft YaHei", var(--font-system)',
+    fontFamily: "var(--island-font-family)",
   });
   const quoted = normalizeSettings({ fontFamily: "local", localFontFamily: 'Family", Something' });
   assert.equal(localIslandFontStyle(quoted)["--font-ui"], String.raw`"Family\", Something", var(--font-system)`);
@@ -34,6 +36,7 @@ test("browser-tucked hover defaults to a 0.65 second dwell and preserves saved h
   assert.equal(DEFAULT_SETTINGS.browserAutoTuck, false);
   assert.equal(DEFAULT_SETTINGS.browserAutoTuckDelaySeconds, 0.65);
   assert.equal(DEFAULT_SETTINGS.browserAutoTuckClickToOpen, false);
+  assert.equal(DEFAULT_SETTINGS.browserAutoTuckCollapseOnLeave, true);
   assert.equal(normalizeSettings({}).browserAutoTuckDelaySeconds, 0.65);
   assert.equal(normalizeSettings({ browserAutoTuckDelaySeconds: 0.65 }).browserAutoTuckDelaySeconds, 0.65);
   assert.equal(normalizeSettings({ browserAutoTuckDelaySeconds: 2.5 }).browserAutoTuckDelaySeconds, 2.5);
@@ -45,6 +48,10 @@ test("browser-tucked hover defaults to a 0.65 second dwell and preserves saved h
   assert.equal(normalizeSettings({ browserAutoTuckDelaySeconds: 1.239 }).browserAutoTuckDelaySeconds, 1.24);
   assert.equal(normalizeSettings({ browserAutoTuckClickToOpen: true }).browserAutoTuckClickToOpen, true);
   assert.equal(normalizeSettings({ browserAutoTuckClickToOpen: "true" }).browserAutoTuckClickToOpen, false);
+  assert.equal(normalizeSettings({}).browserAutoTuckCollapseOnLeave, true);
+  assert.equal(normalizeSettings({ browserAutoTuckCollapseOnLeave: false }).browserAutoTuckCollapseOnLeave, false);
+  assert.equal(normalizeSettings({ browserAutoTuckCollapseOnLeave: "false" }).browserAutoTuckCollapseOnLeave, true);
+  assert.equal(normalizeSettings({ browserAutoTuckDelaySeconds: 0.25 }).browserAutoTuckDelaySeconds, 0.25);
 });
 
 test("tucked style defaults to line and rejects unknown saved values", () => {
@@ -167,7 +174,6 @@ test("options no longer in Settings load as their defaults, whatever was saved",
     shelfDoubleClick: "reveal",
     shelfShowCount: false,
     gameAutoTuck: true,
-    agentVisibleRows: 5,
     agentHostDisplay: "both",
     agentSessionHours: 24,
     agentHideFinished: true,
@@ -311,4 +317,11 @@ test("automatic width limits default to 280–340, stay in range and keep min <=
   assert.deepEqual(limits(600, 300), [600, 600]);
   assert.deepEqual(limits("x", null), [280, 340]);
   assert.equal(normalizeSettings({}).collapsedAutoWidth, true);
+});
+
+test("liquid glass blurs the backdrop less than frosted glass at the same setting", () => {
+  assert.equal(glassCaptureBlur("liquidGlass", 60), 45);
+  assert.equal(glassCaptureBlur("liquidGlass", 0), 0);
+  assert.equal(glassCaptureBlur("frostedGlass", 60), 60);
+  assert.equal(glassCaptureBlur("frostedGlass", 100), 100);
 });

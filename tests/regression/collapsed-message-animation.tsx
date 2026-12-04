@@ -18,6 +18,8 @@ import type { MessageSource } from "../../src/features/messages/messagePreview";
 import type { MediaState } from "../../src/features/media/api";
 import type { AgentSession } from "../../src/features/agent-status/session";
 import { MAIL_OTP_ENABLED } from "../../src/features/releaseFlags.ts";
+import { setNativePluginInstalled } from "../../src/features/plugins/native";
+import { checkCoverTransitions } from "./collapsed-message-cover";
 
 Object.assign(globalThis, { isTauri: true, IS_REACT_ACT_ENVIRONMENT: true });
 const automated = new URLSearchParams(location.search).has("test");
@@ -33,7 +35,7 @@ async function update(action: () => void | Promise<void>) {
   if (automated) await act(action);
   else await action();
 }
-const keys = ["fly-island-qq-notifications-enabled", "fly-island-wechat-reminders-enabled", "fly-island-qq-notification-access-requested", "fly-island-qq-mail-settings"];
+const keys = ["fly-island-qq-notifications-enabled", "fly-island-wechat-reminders-enabled", "fly-island-qq-notification-access-requested", "fly-island-qq-mail-settings", "fly-island-native-plugins", "fly-island-native-plugins-disabled"];
 const originals = keys.map((key) => localStorage.getItem(key));
 keys.forEach((key) => localStorage.removeItem(key));
 function restoreStorage() {
@@ -82,6 +84,9 @@ let changeAgentCount: (count: number) => void;
 let changeAgentsEnabled: (enabled: boolean) => void;
 let changeAutoCopy: (enabled: boolean) => void;
 let changeNotice: (notice: NoticeSize | null) => void;
+let hideCountdown: (hidden: boolean) => void;
+let changeMusic: (show: boolean) => void;
+let changeAlert: (alert: "quota" | "battery" | null) => void;
 let openedPage: string | null = null;
 
 function Fixture() {
@@ -96,6 +101,12 @@ function Fixture() {
   const [agentCount, setAgentCount] = useState(0);
   const [agentsEnabled, setAgentsEnabled] = useState(true);
   const [autoCopyOtp, setAutoCopyOtp] = useState(true);
+  const [countdownHidden, setCountdownHidden] = useState(false);
+  const [music, setMusic] = useState(false);
+  const [alert, setAlert] = useState<"quota" | "battery" | null>(null);
+  changeMusic = setMusic;
+  changeAlert = setAlert;
+  hideCountdown = setCountdownHidden;
   changeAutoCopy = setAutoCopyOtp;
   changeAgentCount = setAgentCount; changeAgentsEnabled = setAgentsEnabled;
   const canPreview = mode === "collapsed" && !tucked;
@@ -108,19 +119,22 @@ function Fixture() {
   changeMode = setMode; changeTucked = setTucked; changeCount = setCount; changeTask = setTask;
   changeWidth = setWidth; changeTitle = setTitle; changeFont = setPixel; changeAgent = setAgent;
   return <div className={`stage${pixel ? " stage--font-pixel" : ""}`} style={{ "--collapsed-island-width": `${notice?.width ?? width}px`, ...(notice ? { "--collapsed-island-height": `${notice.height}px` } : {}) } as CSSProperties}>
-    <IslandShell qqNotifications={qq} wechatReminders={wechat} qqMail={qqMail} preview={preview} notice={notice} batteryDisplay="percent" batteryReadoutStyle="inverted"
+    <IslandShell expandedCtrlDrag={true} qqNotifications={qq} wechatReminders={wechat} qqMail={qqMail} preview={preview} notice={notice} batteryDisplay="percent" batteryReadoutStyle="inverted"
       mode={mode} page="todo" expandedHeight={306} isTucked={tucked} tuckStyle="edge" topEdgeShoulders={false} positionLocked={false} isDetached={true} showTitle={title} brandText={title ? "fly-island" : null} pendingText={null}
       showCollapsedText={true} collapsedTaskTitle={task ?? `剩余${count}个待办`} collapsedTodoCount={null} agentSession={agent} activeAgentSessionCount={agentCount}
-      collapsedItem={agent ? "agent" : "todo"} collapsedLayout={["pulse", "text", "mail", "shelf", "music", "agents"]} collapsedCover={null} lyricsSettings={{ lyricsFolder: "", lyricsOnline: false, lyricsOffsetMs: 0 }}
+      collapsedItem={music ? "lyrics" : agent ? "agent" : "todo"} collapsedLayout={["pulse", "text", "mail", "shelf", "music", "agents", ...(countdownHidden ? [] : ["offWorkCountdown" as const])]} collapsedCover={music ? "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" : null} lyricsSettings={{ lyricsFolder: "", lyricsOnline: false, lyricsOffsetMs: 0 }}
       pageOrder={["todo", "music", "clipboard", "shelf"]} onPageOrderChange={() => {}}
       pageButtonStyle="capsule"
       material="classic" nativeGlassState="disabled" agentVisualState="idle" agentStatusLabel="AI Agent 空闲或已完成"
-      mediaState={UNAVAILABLE_MEDIA}
+      mediaState={music ? { ...UNAVAILABLE_MEDIA, title: "示例歌词" } : UNAVAILABLE_MEDIA}
+      quotaAlert={alert === "quota" ? { agent: "codex", window: "fiveHour", kind: "low", used: 95, resetsAt: null } : null}
+      batteryAlert={alert === "battery" ? { id: "headset", name: "耳机", percent: 15 } : null}
       features={{ todo: true, music: true, clipboard: true, shelf: true, qq: true, wechat: true, qqMail: true, agents: agentsEnabled, translation: false, pluginPages: [] }}
       shelfCount={null}
       onOpenPage={(page) => { openedPage = page; }} onOpenMessages={(source) => { openedPage = source; }}
       onPageChange={() => {}} onWindowDragStart={() => {}} onCollapse={() => setMode("collapsed")}
-      onResetPosition={() => {}} minimizesToTray onMinimize={() => {}} onOpenSettings={() => {}} onOpenTranslator={() => {}} onTuck={() => setTucked(true)} onContextTuck={() => setTucked(true)} onReveal={() => setTucked(false)}>
+      onResetPosition={() => {}} minimizesToTray onMinimize={() => {}}
+      onOpenSettings={() => {}} onOpenTranslator={() => {}} onTuck={() => setTucked(true)} onContextTuck={() => setTucked(true)} onReveal={() => setTucked(false)}>
       <span>待办清单</span>
     </IslandShell>
   </div>;
@@ -171,6 +185,14 @@ async function runChecks() {
   messages.length = 0;
   try {
     check(incoming().textContent?.includes("剩余3个待办"), "初始待办直接可读，无首次闪动");
+    await checkCoverTransitions({ changeMusic, changeAlert, notify: () => notify("qq"), settle, summary, incoming, button, check });
+    await update(() => { setNativePluginInstalled("offWorkCountdown", true); });
+    const countdown = () => document.querySelector<HTMLButtonElement>(".island__status-slot .off-work-countdown__collapsed");
+    await update(() => countdown()?.click());
+    check(openedPage === "offWorkCountdown" && !button().contains(countdown()), "倒计时使用独立布局位并可打开插件页");
+    await update(() => hideCountdown(true));
+    check(!countdown(), "隐藏布局位后岛上不渲染倒计时");
+    await update(() => { setNativePluginInstalled("offWorkCountdown", false); hideCountdown(false); openedPage = null; });
     const width = document.querySelector(".island")!.getBoundingClientRect().width;
     await notify("qq", true);
     check(summary().children.length === 2 && summary().firstElementChild?.textContent?.includes("剩余3个待办"), "待办退场时保留原文字");
@@ -206,8 +228,9 @@ async function runChecks() {
     await act(async () => { changeTask("完成今日设计评审"); changeTitle(true); changeFont(true); });
     await notify("qqMail", true);
     await settle();
+    const pixelStageStyle = getComputedStyle(document.querySelector(".stage")!);
     const pixelMessageStyle = getComputedStyle(summary().querySelector(".island-message-preview")!);
-    check(!pixelMessageStyle.fontFamily.includes("Fusion Pixel") && Number(pixelMessageStyle.fontWeight) >= 600, "像素主题中的消息仍使用清晰的系统中粗字体");
+    check(pixelMessageStyle.fontFamily === pixelStageStyle.fontFamily && pixelMessageStyle.fontFamily.includes("Fusion Pixel") && pixelMessageStyle.fontWeight === "400", "像素主题中的消息统一继承岛屿像素字体与字重");
     await act(async () => button().click());
     await settle();
     check(incoming().textContent?.includes("fly-island") && incoming().textContent?.includes("完成今日设计评审"), "像素字体和标题开启时恢复当前专注任务");

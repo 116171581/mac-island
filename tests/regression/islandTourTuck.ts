@@ -30,7 +30,8 @@ export async function checkTuckMorph({ tuckStyle, island, check, settle, interac
   checkShapeMotion(0.38);
   check(interaction().isTucked === true, "贴边收起请求保留位置动画");
   if (!morphs) {
-    check(interaction().tuckStyle === "edge" && !/island--tuck-/.test(island().className), "贴边样式 edge：传给原生窗口，岛屿保持原样");
+    check(interaction().tuckStyle === "edge" && island().classList.contains("island--tuck-edge")
+      && getComputedStyle(island()).clipPath.startsWith("inset("), "露边只绘制屏幕内的可见条，避免盖在上方显示器");
     await settle(450);
     check(getComputedStyle(island().querySelector(".island__material")!).clipPath === "none", "默认贴边样式也隐藏肩膀");
     await click(".island__open-button");
@@ -52,8 +53,8 @@ export async function checkTuckMorph({ tuckStyle, island, check, settle, interac
       && style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.transform === "none"
     : style.opacity === "0";
   const zone = getComputedStyle(island(), "::before");
-  const zoneOk = Math.abs(Number.parseFloat(zone.width) - (tuckStyle === "line" ? 140 : 160) * scale) < 0.5
-    && Math.abs(Number.parseFloat(zone.height) - (tuckStyle === "line" ? 14 : 6) * scale) < 0.5;
+  const zoneOk = Math.abs(Number.parseFloat(zone.width) - (tuckStyle === "line" ? 112 : 160) * scale) < 0.5
+    && Math.abs(Number.parseFloat(zone.height) - (tuckStyle === "line" ? 10 : 6) * scale) < 0.5;
   check(interaction().tuckStyle === tuckStyle && endOk && zoneOk && island().classList.contains(`island--tuck-${tuckStyle}`),
     `贴边样式 ${tuckStyle}：传给原生窗口，${tuckStyle === "line" ? "岛屿缩成短横线" : "岛屿完全透明"}，命中区与原生热区一致（${style.width}×${style.height} / ${style.opacity} / ${zone.width}×${zone.height}）`);
 

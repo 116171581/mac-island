@@ -88,12 +88,29 @@ test("the Agent page fits the session rows set in Settings", async () => {
   assert.equal(getAgentPageExpandedHeight(3), 316);
   // Each extra session adds one full row and its gap.
   assert.equal(getAgentPageExpandedHeight(4) - getAgentPageExpandedHeight(3), 80);
-  // The tallest choice still fits the native window (656px).
-  assert.ok(getAgentPageExpandedHeight(MAX_AGENT_VISIBLE_ROWS) <= 656);
+  // The tallest choice with a quota row and 120% text still fits the native window.
+  assert.ok(getAgentPageExpandedHeight(MAX_AGENT_VISIBLE_ROWS, 1, "list", 1.2) <= 800);
   // Cards (62px, 6px apart) and compact rows (34px, 4px apart) size the page by their own rows.
   assert.equal(getAgentPageExpandedHeight(4, 0, "cards") - getAgentPageExpandedHeight(3, 0, "cards"), 68);
   assert.equal(getAgentPageExpandedHeight(4, 0, "compact") - getAgentPageExpandedHeight(3, 0, "compact"), 38);
-  assert.equal(getAgentPageExpandedHeight(1, 0, "cards"), getAgentPageExpandedHeight(0, 0, "cards") + 62 + 6 - 6 + 6);
+  // Fewer listed sessions than the setting shrink the panel to the actual count; more cap at maxRows.
+  assert.equal(getAgentPageExpandedHeight(5, 0, "list", 1, 2), getAgentPageExpandedHeight(2, 0, "list", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 0, "list", 1, 5), getAgentPageExpandedHeight(5, 0, "list", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 0, "list", 1, 8), getAgentPageExpandedHeight(5, 0, "list", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 1, "list", 1.2, 2), getAgentPageExpandedHeight(2, 1, "list", 1.2));
+  assert.equal(getAgentPageExpandedHeight(5, 0, "cards", 1, 1), 140);
+  assert.equal(getAgentPageExpandedHeight(5, 0, "cards", 1, 2), getAgentPageExpandedHeight(2, 0, "cards", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 0, "cards", 1, 5), getAgentPageExpandedHeight(5, 0, "cards", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 0, "cards", 1, 7), getAgentPageExpandedHeight(5, 0, "cards", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 1, "cards", 1, 2), getAgentPageExpandedHeight(2, 1, "cards", 1));
+  assert.equal(getAgentPageExpandedHeight(5, 0, "compact", 1, 2), getAgentPageExpandedHeight(2, 0, "compact", 1));
+  // Zero sessions use the empty-state height (chrome 78 + empty 118 = 196), regardless of maxRows or view.
+  assert.equal(getAgentPageExpandedHeight(5, 0, "list", 1, 0), 196);
+  assert.equal(getAgentPageExpandedHeight(5, 0, "cards", 1, 0), 196);
+  assert.equal(getAgentPageExpandedHeight(5, 0, "compact", 1, 0), 196);
+  assert.equal(getAgentPageExpandedHeight(0, 0, "cards"), 196);
+  assert.equal(getAgentPageExpandedHeight(5, 1, "list", 1.2, 0), 226);
+  assert.equal(getAgentPageExpandedHeight(5, 1, "cards", 1, 0), 226);
   // Flat rows are the view; the view, archive motion and card effects are no longer settings,
   // so whatever an older version saved loads as the default.
   assert.equal(DEFAULT_SETTINGS.agentSessionView, "list");
@@ -104,14 +121,19 @@ test("the Agent page fits the session rows set in Settings", async () => {
   assert.equal(normalizeSettings({ agentSessionGroup: "tree" }).agentSessionGroup, "computer");
   assert.equal(normalizeSettings({ agentArchiveMotion: "dissolve" }).agentArchiveMotion, "slide");
   assert.equal(normalizeSettings({ agentCardEffects: "sparkle" }).agentCardEffects, "off");
-  assert.equal(normalizeSettings({ agentVisibleRows: 5 }).agentVisibleRows, DEFAULT_SETTINGS.agentVisibleRows);
+  assert.equal(normalizeSettings({ agentVisibleRows: 5 }).agentVisibleRows, 5);
+  assert.equal(normalizeSettings({ agentVisibleRows: 3.8 }).agentVisibleRows, 4);
+  assert.equal(normalizeSettings({ agentVisibleRows: 9 }).agentVisibleRows, 5);
+  assert.equal(normalizeSettings({ agentVisibleRows: 1 }).agentVisibleRows, 2);
+  assert.equal(normalizeSettings({ agentVisibleRows: Infinity }).agentVisibleRows, 2);
+  assert.equal(normalizeSettings({ agentVisibleRows: "5" }).agentVisibleRows, 2);
   assert.equal(DEFAULT_SETTINGS.agentVisibleRows, 2);
   // The three session sources are switches that stay off once saved off.
   assert.equal(normalizeSettings({ agentShowClaudeCode: false }).agentShowClaudeCode, false);
   assert.equal(normalizeSettings({ agentShowCodex: false }).agentShowCodex, false);
   assert.equal(normalizeSettings({ agentShowClaudeCode: "no" }).agentShowClaudeCode, true);
   assert.equal(normalizeSettings(null).agentShowCodex, true);
-  // Rows and running time are no longer settings: always the default.
+  // Running time is still not a setting.
   assert.equal(normalizeSettings({ agentShowElapsed: true }).agentShowElapsed, false);
   assert.equal(DEFAULT_SETTINGS.agentSessionHours, 2);
 });

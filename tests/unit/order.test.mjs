@@ -33,7 +33,7 @@ test("the collapsed island's order, cover and the page dots load with defaults",
   assert.deepEqual(settings.collapsedPriority, ["agent", "lyrics", "todo", "centeredClock"]);
   assert.equal(settings.collapsedShowCover, true);
   assert.equal(normalizeSettings({ collapsedShowCover: false }).collapsedShowCover, false);
-  assert.deepEqual(settings.pageOrder, ["todo", "music", "clipboard", "shelf", "translation", "battery"]);
+  assert.deepEqual(settings.pageOrder, ["todo", "music", "clipboard", "shelf", "translation", "battery", "offWorkCountdown", "history"]);
   assert.equal(settings.batteryDisplayMode, "percent");
   assert.equal(normalizeSettings({ batteryDisplayMode: "remaining" }).batteryDisplayMode, "remaining");
   assert.equal(normalizeSettings({ batteryDisplayMode: "alternate" }).batteryDisplayMode, "percent", "a reading that no longer exists falls back to charge");
@@ -43,10 +43,10 @@ test("the collapsed island's order, cover and the page dots load with defaults",
   const saved = normalizeSettings({ collapsedPriority: ["todo"], collapsedShowCover: true, pageOrder: ["shelf", "todo"] });
   assert.deepEqual(saved.collapsedPriority, ["todo", "agent", "lyrics", "centeredClock"]);
   assert.equal(saved.collapsedShowCover, true);
-  assert.deepEqual(saved.pageOrder, ["shelf", "todo", "music", "clipboard", "translation", "battery"]);
-  const reordered = normalizeSettings({ collapsedLayout: ["battery", "text", "music"], collapsedHidden: ["battery"] });
-  assert.deepEqual(reordered.collapsedLayout, ["battery", "pulse", "text", "music", "mail", "shelf", "agents", "clock", "weather"]);
-  assert.deepEqual(reordered.collapsedHidden, ["battery"]);
+  assert.deepEqual(saved.pageOrder, ["shelf", "todo", "music", "clipboard", "translation", "battery", "offWorkCountdown", "history"]);
+  const reordered = normalizeSettings({ collapsedLayout: ["battery", "text", "music"], collapsedHidden: ["battery", "centeredClock", "offWorkCountdown"] });
+  assert.deepEqual(reordered.collapsedLayout, ["battery", "pulse", "todoIcon", "text", "centeredClock", "music", "mail", "shelf", "agents", "clock", "weather", "offWorkCountdown"]);
+  assert.deepEqual(reordered.collapsedHidden, ["battery", "centeredClock", "offWorkCountdown"]);
 });
 
 test("page buttons keep each supported style and default to icons", () => {
