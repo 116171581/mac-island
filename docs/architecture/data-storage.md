@@ -1,5 +1,13 @@
 # 数据存放位置
 
+## 新用户默认偏好（2026-11-27）
+
+`features/onboarding/` 保存本机确认的偏好快照；`appearance/settingsDefaults.ts` 的 `FIRST_LAUNCH_SETTINGS` 保存岛屿配置。仅在配置恢复、更名迁移完成后且 WebView 中没有任何 `fly-island-` 或尚未迁移成功的旧应用键时写入。已有任意应用键（包括损坏的设置、只有语言或待办的旧配置）即跳过，不补写旧配置的缺失字段；`DEFAULT_SETTINGS` 与 normalize 回退保持原样。
+
+新增 `fly-island-first-launch-defaults-v1`：`pending` 表示前端偏好已种入、等待主窗口，`complete` 表示已由主窗口领取原生初始化。所有窗口在读取设置前通过共享 Web Lock 串行初始化，防止常驻翻译窗口先写迁移标记误判；主窗口保留首次启动欢迎内容，并通过现有命令设置剪贴板（75 项、Alt+C、捕获图片开启）及日志（开启）。领取先于异步命令，避免下次启动重复覆盖用户选择；原生命令失败记录错误，不反复重置。标记不参与配置导出与恢复。
+
+快照包含外观、交互、模块开关、快捷键、Agent 审批与声音、内置插件安装/禁用状态、时间天气偏好（隐藏时钟，不含城市位置）；界面语言按系统首选项检测。微信“显示消息内容”固定关闭。待办、邮箱账号、凭据、历史、缓存、窗口坐标、文件路径与开发用插件索引不进入默认值；没有修改本机现存配置。老版本的兼容回退与重置动作继续使用原默认值。
+
 ## 更名迁移
 
 新安装使用 `%APPDATA%/com.flyisland.app` 与 `%LOCALAPPDATA%/com.flyisland.app`。启动时在创建 Tauri 窗口前，`legacy_migration` 对迁移前目录及可选 `.custom` 目录执行幂等的同卷改名（文件被刚退出的旧版本 WebView 占用时退避重试约 6 秒），仍失败则递归复制，复制完整后删除旧目录；不覆盖已存在的新目录。改名和复制都失败时弹窗说明并**直接退出**，不让 Tauri 建出空的新目录（否则旧数据再也不会被迁移），下一次启动重试。WebView localStorage 由前端入口第一个 import（`src/shared/storage/runLegacyMigration.ts`）同步把旧前缀键复制到 `fly-island-`，保证任何模块读取存储之前完成，新键优先，成功后删除旧键。凭据、自启值和回复标记文件也由同一迁移模块一次性转存并清理。Codex / Claude Code 配置里迁移前写入的 Hook 指向已搬走的脚本，setup 阶段 `agent_status/hook_migration.rs` 检测到旧签名时，对相应的那一家用设置页同一套安装函数重写一次（只替换岛屿自己的条目）。
@@ -17,11 +25,17 @@ English: backups cover app storage and explicitly selected user-data files, impo
 | 数据 | 位置 | 负责方 |
 |---|---|---|
 | 待办行为设置 | 现有 `fly-island-settings`：`todoTimerEnabled` 默认 false；`enableTodoReorder` 默认 true，`todoReorderVersion: 1` 表示已迁移；无标记的旧数据开启拖拽，有标记才读取保存的布尔值。关闭番茄钟清除本轮计时，保留进行中 ID | `features/appearance/settingsDefaults.ts`、`normalizeBehaviorSettings.ts`；沿用跨窗口 storage 同步 |
+| 待办图标 | `fly-island-settings` 的 `todoIconStyle`、`customTodoIconSvg` 和 `customTodoIconSvgs`。安装更新保留 WebView2 应用数据中的 SVG 源码，随设置备份导出。模板文件写入用户在另存为对话框选定的位置 | `features/todos/icons/` 校验及渲染，`system/todo_icon.rs` 写入模板 |
+| Windows 通知捕获 | `notification-capture.json` 保存开关和各应用的过滤规则，`notification-history.json` 保存最近 200 条已选择应用的通知，自定义提示音保存为 `capture-sound.*`。文件位于本机应用数据目录 | `notification_capture/` |
 | 设置、预设、各功能开关、语言 | WebView2 的 `localStorage` | 前端各 feature 的 `storage.ts` |
 | 音乐全局快捷键 | 同一 localStorage：`fly-island-music-shortcuts` 保存 `{ playPause, previous, next }`，默认均为空；主窗口启动和修改后同步到 Rust，注册结果仅在原生内存保存 | `features/media/storage.ts`、`useMusicShortcuts.ts`；原生 `media_control/hotkeys.rs` |
+| 折叠岛波形显示 | `fly-island-settings.musicWaveformPlayingOnly`，默认关闭，沿用跨窗口同步 | `features/appearance/storage.ts` |
+| 折叠岛歌词滚动 | `fly-island-settings.lyricMarquee`，默认关闭，缺失或非布尔值回退为 false，沿用跨窗口同步 | `features/media/lyrics/lyricsSettings.ts`、`features/appearance/storage.ts` |
+| 歌词显示时的岛屿宽度 | `fly-island-settings.collapsedLyricsWidth`，缩放前的逻辑像素，缺省 `null` 使用原有自适应规则，沿用跨窗口同步 | `features/appearance/normalizeLayoutSettings.ts`、`features/appearance/storage.ts` |
 | 托盘图标可见性 | 同一 localStorage：`fly-island-tray-visible`，默认显示；主窗口启动时同步到 Rust，托盘菜单隐藏时由事件回写 | `windows/settings/storage.ts`、`windows/island/useTrayIntegration.ts`；原生 `tray.rs` |
 | 岛屿字体、字号、刘海基准尺寸、额度环筛选 | `fly-island-settings`。字体模式为 `fontFamily`，本机字体名称为 `localFontFamily`。其他字段见 [对外契约](contracts.md) | `features/appearance/` |
 | 笔记本电池读数样式 | `fly-island-settings.batteryReadoutStyle`，缺省为经典反色。沿用跨窗口同步，不新增文件或存储 key | `features/battery/preferences.ts`、`features/appearance/storage.ts` |
+| 笔记本电池满电时隐藏 | `fly-island-settings.batteryHideWhenFull`，缺省为开启，沿用跨窗口同步 | `features/battery/preferences.ts`、`features/appearance/storage.ts` |
 | WorkBuddy 官网登录与余额 | `%LOCALAPPDATA%/com.flyisland.app/workbuddy-web/WebView2` 保存独立浏览器配置。同级 `connected` 文件记录已成功连接。积分汇总缓存在内存，有效结果缓存 5 分钟。额度读取成功后，把独立配置里的 WorkBuddy 域 Cookie 备份到 Windows 凭据管理器（`com.flyisland.app.workbuddy-web`），保留过期时间和 Cookie 属性。`cookies-active` 指向 `cookies-0`…`cookies-7` 或 `cookies-alt-0`…`cookies-alt-7` 的完整一组，旧版没有索引时读取 `cookies-0`…`cookies-7`。启动时补回缺失的可用 Cookie。官方登录凭据单独使用 `oauth-login-active` 索引和 `oauth-login-0`…`oauth-login-7` / `oauth-login-alt-0`…`oauth-login-alt-7` 两组分片（每片最多 2400 字节），完整写入后切换索引；兼容旧单条 `oauth-login`，成功保存后清理旧条目。断开时清除浏览数据、凭据管理器副本和连接标记 | `agent_status/workbuddy_connection.rs`、`agent_status/workbuddy_cookie_vault.rs`、`agent_status/workbuddy_usage.rs` |
 | Z Code Coding Plan API Key 与平台 | Windows 凭据管理器（service `com.flyisland.app.zcode-coding-plan`，account `usage`）保存 `{ platform, apiKey }`；平台为 `bigmodel` / `zai`，清除时将 Key 设为 null 并保留平台。Key 不进入 localStorage 或明文文件。API Key 优先查询，未配置时回退到 Z Code 桌面版登录；额度缓存仅在内存保存 5 分钟，设置变化后清除并立即重新查询 | `agent_status/zcode_api_key.rs`、`agent_status/zcode_usage.rs` |
 | 贴边收起样式 | 原有 `fly-island-settings` 对象的 `tuckStyle` 字段：`edge` / `line` / `hidden`，缺失或非法值按 `edge`；沿用跨窗口 storage 同步，不新增文件或 key | `features/appearance/storage.ts`、`settingsDefaults.ts`、`normalizeBehaviorSettings.ts`；通过 `windows/island/useIslandWindow.ts` 同步至原生内存状态 |
@@ -77,7 +91,7 @@ DSH（issue #51）：`agent_status/dsh_sessions.rs` 只读 `%APPDATA%/dsh-deskto
 
 WebView2 localStorage 的 `fly-island-native-plugins` 记录安装的内置插件 id，`fly-island-native-plugins-disabled` 记录已安装但手动关闭的 id。旧配置缺少关闭清单时，已安装的插件均启用。关闭仅暂停功能，保留插件的设置；卸载清除对应的关闭标记，重装时默认启用。
 
-截图使用上述清单的 `screenshot` id，默认未安装。`fly-island-screenshot-settings` 保存快捷键（默认 Alt+A）、快捷键开关、放大镜、窗口自动框选和操作提示，缺失和损坏字段回退安全默认值；关闭或卸载不删除偏好。不新增原生配置文件或密钥，主窗口按偏好同步原生运行状态，截图和识别资源仅在使用时创建。热键注册失败时在同一记录保存 `shortcutIssue: { shortcut, reason }`，修复成功清除；停用时仅为修复保留设置入口。长截图与录屏暂不保存可启用配置。
+截图使用上述清单的 `screenshot` id，默认未安装。`fly-island-screenshot-settings` 保存快捷键（默认 Alt+A）、快捷键开关、放大镜、窗口自动框选和操作提示，缺失和损坏字段回退安全默认值；关闭或卸载不删除偏好。不新增原生配置文件或密钥，主窗口按偏好同步原生运行状态，截图覆盖层在插件启用后预建并常驻（冻结帧像素只在一次截图内持有），识别资源仅在使用时创建。热键注册失败时在同一记录保存 `shortcutIssue: { shortcut, reason }`，修复成功清除；停用时仅为修复保留设置入口。长截图与录屏暂不保存可启用配置。
 
 ## 插件 API v1
 
@@ -90,6 +104,10 @@ WebView2 localStorage 的 `fly-island-native-plugins` 记录安装的内置插�
 仓库内 `artifacts/plugins/` 为忽略的 zip 与 plugins-index.json 构建产物；本地测试数据在 node_modules/.cache/plugin-tests/。插件 crate 的 target 不入库。
 
 索引下载/解析诊断写入同样约 1 MiB 上限的 `plugin-logs/catalog.log`；不记录 URL 认证信息。索引失败统一返回 `plugin_index_unavailable`，设置页按当前语言显示简短状态和重试，不回显底层错误。
+
+## 下班倒计时插件（2026-11-27）
+
+`features/off-work-countdown/storage.ts` 用安全读写保存 WebView2 localStorage：`fly-island-off-work-countdown` 存上下班时间、工作日模式（`double` / `single` / `alternate`）、大小周的 `bigWeekAnchor`、发薪日与休息日调整方式（`none` / `previous` / `next`）、倒计时显示开关、薪资开关与月薪、节假日开关和手动补充的假期 / 补班日。节假日主表直接复用 `features/todos/calendar-marks/holidays.ts` 的国务院放假通知数据（2025–2027，维护流程见 `docs/holidays.md`），默认离线、不写应用数据目录；读取时过滤非法日期与字段并回退默认值。用户可在设置里点「从网络更新节假日」：Rust 用系统 `curl.exe` 拉取 `NateScarlet/holiday-cn` 年度 JSON，前端解析后按年份写入 WebView2 localStorage `fly-island-holiday-overrides`（`{ [年份]: { breaks, workdays } }`，年份 2020–2100、日期 YYYY-MM-DD，非法字段丢弃），并通过 `storage` 事件同步到所有窗口；启动时在入口注入覆盖表，覆盖同年份内置数据，清空对象即恢复内置数据。此举同时作用于下班倒计时与待办日历标记；失败时保留现有数据，不在后台自动联网。安装 / 启用状态沿用 `fly-island-native-plugins` 的 `offWorkCountdown` id 和 `fly-island-native-plugins-disabled`，没有自己的开关字段。岛页为 `offWorkCountdown`，设置页为 `plugin:offWorkCountdown`。
 
 ## 时间与天气（2026-11-19）
 
@@ -113,6 +131,8 @@ Rust `weather/` 只按显式城市搜索或已保存坐标请求 Open-Meteo；�
 
 插件市场作者头像从 GitHub 头像 CDN 加载，每个 URL 的并发请求合并，解码后保存为当前 WebView 内存中的 blob URL；离开、重新进入市场时直接复用。初次请求使用 HTTP 缓存且不发送凭据或 referrer，失败显示姓名首字母，下次进入可重试。不新增 localStorage key。
 
+Antigravity 额度缓存升级为版本 2，在原字段外增加 `fiveHour`、`sevenDay`（窗口对象或 null）。兼容读取版本 1 的模型数据，但不将它们转换成 5 小时／每周；成功查询后原子写入版本 2，损坏或过期缓存仍忽略。
+
 ## 居中时钟、中转站与 Apple Music 歌词
 
 居中时钟偏好保存在 `fly-island-centered-clock`，默认 24 小时制、不显示秒和日期；卸载保留。折叠内容优先级 `collapsedPriority` 缺少 `centeredClock` 时在末尾补齐。
@@ -122,3 +142,5 @@ Rust `weather/` 只按显式城市搜索或已保存坐标请求 Open-Meteo；�
 Apple Music 媒体令牌保存在凭据 service `com.flyisland.app.apple-music-lyrics`、account `media-user-token`。`lyricsAppleMusic` 布尔开关沿用 `fly-island-settings`，缺失默认 false。歌词仍缓存于 `lyrics-cache/`，使用令牌 SHA-256 区分账号；不保存原始令牌到文件。
 
 增强 OCR 资源仅在显式下载后写入 `app_data_dir()/screenshot-ocr/ppocr-v4-ort-1.22/`，固定模型、字典、DLL 和许可证；`.download` 是未完成的暂存目录，完整校验后一次改名生效。卸载插件保留下载，模型不进入安装包，识别图片不上传。截图贴图临时 PNG 沿用 `app_data_dir()/pinned-images/`，关闭窗口清理。
+
+长截图扩展上线后，`fly-island-screenshot-settings` 增加可选的 `scrollEnabled` 和 `actions`，读取旧配置时逐项补默认值。原图分块、采集缩略图、固定区域参考和按需生成的导出文件位于 `app_cache_dir()/screenshot-documents/<随机会话 ID>/`。取消、关闭长图窗口或停用插件会释放会话。异常退出可能留下缓存。前端按调用窗口读取会话内已知图块，保存目标由系统对话框或保存面板选定。

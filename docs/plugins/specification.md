@@ -59,8 +59,8 @@ Use UTF-8 JSON in `fly-island-plugin.json`, at most **65,536 bytes**. Every mani
 
 | 对象 / Object | 全字段 / All fields | 规则 / Rules |
 | --- | --- | --- |
-| `Setting` | `key: string`, `label: Localized`, `description?: Localized`, `type: string`, `default: JSON`, `options?: SettingOption[]` | `key` / `label` / `type` / `default` 必填；`options` 缺省 `[]`；`description` 显示为标签下的一句说明 / `key`, `label`, `type` and `default` are required; `options` defaults to `[]`; `description` renders as one line under the label. |
-| `SettingOption` | `value: string`, `label: Localized` | 两项必填，供 select 使用。/ Both required, used by select. |
+| `Setting` | `key: string`, `label: Localized`, `description?: Localized`, `type: string`, `default: JSON`, `options?: SettingOption[]`, `min?: number`, `max?: number`, `showWhen?: { key: string, value: string }` | `key` / `label` / `type` / `default` 必填；`options` 缺省 `[]`；`description` 显示为标签下的一句说明；`min` / `max` 只给 `number`；`showWhen` 让该行只在另一个设置等于 `value` 时出现 / `key`, `label`, `type` and `default` are required; `options` defaults to `[]`; `description` renders as one line under the label; `min` / `max` belong to `number`; `showWhen` keeps the row visible only while another setting equals `value`. |
+| `SettingOption` | `value: string`, `label: Localized` | 两项必填，供 `select` / `choice` 使用。/ Both required, used by `select` and `choice`. |
 | `Action` | `id: string`, `label: Localized` | 两项必填，显示为原生按钮。/ Both required; rendered as a host button. |
 
 设置 key 和清单动作 id：1–100 字节，小写 ASCII 字母开头，后续 `[a-z0-9._-]`；分别在 settings / actions 数组中唯一。不要用变更 key 来清除秘密或静默重置选择。
@@ -74,10 +74,15 @@ Setting keys and manifest action IDs are 1–100 bytes, start with a lowercase A
 | `secret` | 默认必须 `""`；保存值同上 / Default must be `""`; same saved-string limit | 密码输入框，保存后清空草稿；不回显旧值 / Password input clears after saving; old value is never returned |
 | `number` | 范围内整数字符串，必填整数 min / max / Integer string within required integer min/max bounds | 整数输入，自动保存 / Integer input, auto-save |
 | `select` | 字符串，必须匹配 options 中的一个 value / String matching an option value | 原生选择控件 / Host select control |
+| `choice` | 字符串，必须匹配 options 中的一个 value；options 为 2–3 项 / String matching an option value, with two or three options | 并排的分段按钮，和「通用 → 展开方式」同一个控件 / Side-by-side segmented buttons, the same control as General → Open the island by |
 
 `options` 的 value 应唯一、文案非空是审核要求；目前不是额外的自动校验。只有 text/secret 强制 8192 字节上限。设置保存成功后，正在启用的插件会停止并重新 initialize，收到所有设置的完整有效值；没有逐字段 change 通知。
 
+`showWhen` 的 `key` 必须是同一清单里另一个非 secret 设置，`value` 必须是那个设置接受的取值；不符合时清单被拒绝。符合条件的设置行在宿主里直接隐藏（不是禁用）：护眼提醒的「通知模式」下就不显示休息时长和允许跳过休息。被隐藏的设置仍保留已保存的值，插件仍然会收到它们。
+
 Unique option values and nonempty labels are review requirements, not additional automatic validation. Only text/secret have the 8192-byte check. Saving a setting restarts an enabled plugin with the complete effective settings object; there is no per-field change notification.
+
+`showWhen.key` must name another non-secret setting in the same manifest, and `showWhen.value` must be a value that setting accepts; anything else rejects the manifest. A hidden row is removed from the page rather than disabled — Eye Care's notify mode hides the break length and the skip switch — and its saved value is kept and still reaches the plugin.
 
 ```json
 {
@@ -194,3 +199,24 @@ After merge, the maintainer builds and publishes ZIPs/index with `scripts/releas
 `panel` adds a host-rendered island page. The optional manifest `panel.icon` selects battery / heart-pulse / activity / timer / gauge / puzzle from host lucide icons. A `number` setting requires integer `min` / `max`; defaults and saved values remain bounded integer strings.
 
 `panel` 提供小岛原生页面；清单可用 `panel.icon` 选择上述宿主图标，不传图片或样式。`number` 设置必须声明整数 min / max，默认与保存值为范围内整数字符串；宿主自动保存有效输入，兼容既有存储。
+
+## 字体与字重 / Typography and font weight
+
+插件在岛上（收起岛状态位、居中位以及展开态插件页）呈现的所有文字必须继承宿主的「自定义字体」设置（系统默认、像素字体或本地字体），**不得写死 `font-family`**（代码、命令等明确等宽内容除外）。
+
+All text a plugin renders on the island (collapsed status slots, centered slot and expanded plugin pages) must inherit the host's custom font setting (system, pixel or local font) and **must not hardcode `font-family`** (except explicit monospace code/command text).
+
+- **统一排版 token（`src/styles/tokens.css`）**：宿主在 `.stage` 上维护下列变量并在像素 / 本地字体模式下自动覆盖，原生插件和宿主渲染的第三方插件面板须统一使用：
+  - `--island-font-family`：跟随用户自定义字体设置（默认 `--font-ui`）
+  - `--island-text-size`：收起岛主文字字号（默认 `calc(13px * var(--island-font-scale, 1))`，像素字体下为 `14px * scale`）
+  - `--island-text-weight`：收起岛主文字字重（默认 `600`，像素字体下为 `400`）
+  - `--island-text-line-height`：收起岛主文字行高（`1.2`）
+  - `--island-text-size-secondary`：收起岛徽章、角标及次要说明字号（`calc(11px * var(--island-font-scale, 1))`）
+  - `--island-text-weight-secondary`：收起岛次要元素字重（默认 `600`，像素字体下为 `400`）
+  - `--island-clock-size`：居中时钟时间数字字号（`clamp(10px, calc(16px * var(--island-font-scale, 1)), 17px)`），字重仍使用 `--island-text-weight`
+- **数字对齐**：时间、倒计时、电量、计数等变动数字必须使用 `font-variant-numeric: tabular-nums`。
+- **禁止额外字重与负字距装饰**：收起岛上不得自行使用 `700` 加粗、`400/500` 变细或负 `letter-spacing` 破坏同行对齐；展开态页面保留既有字号层级，但字体与字重须沿用上述 token。
+
+- **Unified typography tokens (`src/styles/tokens.css`)**: The host sets and overrides these variables on `.stage` for system, pixel and local fonts. Native plugins and host-rendered plugin panels must use them: `--island-font-family`, `--island-text-size`, `--island-text-weight`, `--island-text-line-height`, `--island-text-size-secondary`, `--island-text-weight-secondary`, and `--island-clock-size` (centered clock time only, keeping `--island-text-weight`).
+- **Tabular digits**: Changing numbers (clocks, countdowns, battery percentages, counts) must set `font-variant-numeric: tabular-nums`.
+- **No decorative weights or tracking**: Do not introduce ad-hoc `700` bold, `400/500` thin weights or negative `letter-spacing` on the collapsed island. Expanded pages may keep their size hierarchy while inheriting `--island-font-family` and host weights.

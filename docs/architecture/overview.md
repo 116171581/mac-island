@@ -22,9 +22,13 @@
 
 各项数据存在哪里见 [data-storage.md](data-storage.md)。
 
+新用户默认偏好由 `features/onboarding/` 的静态快照与存储初始化负责；`windows/island/initializeDefaults.ts` 在配置恢复后、React 挂载及设置读取前用 Web Lock 协调各窗口，仅主窗口应用原生偏好。`features/appearance/index.ts` 公开 `FIRST_LAUNCH_SETTINGS`；老配置 normalize 继续使用独立的兼容默认值。任何现有应用键均阻止初始化，避免更新改动老用户配置。
+
 外观设置选择本机字体时，`features/appearance/api.ts` 经 `system/fonts.rs` 异步调用 `win32/fonts.rs` 枚举已安装字体。字体名称随外观设置保存，主岛和设置预览复用 `features/appearance/localFont.ts` 生成的字体栈。
 
 待办每日 Markdown 的可选反向同步由 `features/todos/todoMarkdownSync.ts` 串行协调（稳定采样、三方合并、防回环），`useTodoFileSync.ts` 负责日期/目录生命周期和低频轮询；Rust `system/todo_sync.rs` 提供受限读取及版本比较写入。默认关闭时仍走原 `todo_export.rs` 单向导出。偏好、恢复副本与数据流见 [data-storage.md](data-storage.md)，命令契约见 [contracts.md](contracts.md)。
+
+待办图标位于 `features/todos/icons/`，设置页和收起岛共用渲染组件。自定义 SVG 校验后作为独立图片渲染，收起岛的剩余数量来自当前待办列表。
 
 配置迁移（issue #87）由前端 `features/config-transfer/` 与原生 `config_transfer/` 负责；Win32 JSON 对话框封装在 `win32/file_dialog.rs`。原生模块在服务初始化前恢复允许的数据文件；所有 WebView 在 React 挂载前等待启动门禁，只有主窗口应用 localStorage 后确认完成。插件、剪贴板与 Agent 集成的可迁移部分由各自 `transfer.rs` 提供，凭据不跨边界；异常保留可重试的备份和文件撤销日志。格式见 [contracts.md](contracts.md)。
 
@@ -42,7 +46,7 @@ WorkBuddy 官方授权与账单解析在 `workbuddy_official.rs`，登录任务�
 
 Z Code 的 Coding Plan 额度由 `agent_status/zcode_usage.rs` 查询，优先读取 Windows 凭据管理器中的手动 API Key 配置（`zcode_api_key.rs`），未配置时回退到 Z Code 桌面版登录凭据；设置页只拿到 Key 是否存在与掩码。额度缓存在原生内存中，Key 或平台变更时清除。
 
-Antigravity 的额度仍由 `agent_status/antigravity_quota.rs` 向本机语言服务器查询，`antigravity_quota_cache.rs` 在岛屿自己的缓存目录保存成功快照，关闭来源应用或重启岛屿后沿用原始时间与模型窗口。前端 `QuotaRings.tsx` 负责上下弧与独立悬停区域，`AgentProviderMark.tsx` 使用 `assets/brands/marks/` 的无底板品牌标志；会话列表的 `AgentProviderIcon.tsx` 继续使用原始应用磁贴。
+Antigravity 的额度仍由 `agent_status/antigravity_quota.rs` 向本机语言服务器查询，`antigravity_quota_windows.rs` 解析 `RetrieveUserQuotaSummary` 的真实 5 小时／每周窗口，`antigravity_quota_cache.rs` 在岛屿自己的缓存目录保存成功快照，关闭来源应用或重启岛屿后沿用原始时间与模型窗口。前端 `QuotaRings.tsx` 负责上下弧与独立悬停区域，`AgentProviderMark.tsx` 使用 `assets/brands/marks/` 的无底板品牌标志；会话列表的 `AgentProviderIcon.tsx` 继续使用原始应用磁贴。
 
 微信的进程解析、窗口归属和主窗口选择统一在 `wechat_reminders/source.rs`，供打开动作、提醒监听、摘要读取和探测程序复用；需比较完整路径时使用 `win32/process.rs` 的 canonicalize 与归一化回退。微信摘要开启时，微信提醒服务通过 `win32/caption_close.rs` 将微信关闭按钮的点击转为最小化，通过 `win32/taskbar.rs` 控制最小化窗口的任务栏按钮。
 
@@ -64,9 +68,11 @@ main.tsx → windows/ → features/ → components/、lib/、utils/、i18n/、st
 
 ## 其他文档
 
-截图插件的 `features/screenshot/` 提供标注算法、类型化 IPC、坐标换算、有界翻译队列及 OCR 自然行模型；`windows/screenshot/` 组合覆盖层并提供自适应文字行，`windows/pinned-image/` 组合桌面贴图，`windows/screenshot-translation/` 提供原图与逐段原文/译文对照，`windows/screenshot-ocr/` 提供原图与可编辑顺序文字的独立窗口。文字行根据内容和可用宽度增长，不按图像坐标定位文字。Rust 的 `screenshot/` 持有抓屏、OCR、快捷键与窗口生命周期，Windows API 仍位于 `win32/`。翻译通过 `features/translation/index.ts` 复用现有设置和请求，没有平行服务。见 [截图插件](../plugins/screenshot.md)。
+截图插件的 `features/screenshot/` 提供标注算法、类型化 IPC、坐标换算、统一 OCR 拼接规则、原位翻译配色与排版、普通截图和长截图共用的有界批量翻译队列及 OCR 自然行模型；`windows/screenshot/` 组合覆盖层（含选区内原位译文层）并提供自适应文字行，`windows/pinned-image/` 组合桌面贴图，`windows/screenshot-ocr/` 提供对标微信的浅色提取文字结果窗口（左侧原图按比例完整显示与行悬停高亮，右侧 280px 可编辑纯文本与单项复制）。Rust 的 `screenshot/` 持有抓屏、OCR、快捷键与窗口生命周期，Windows API 仍位于 `win32/`。翻译通过 `features/translation/index.ts` 复用现有设置；Rust `translation/batch.rs` 校验批量应答的编号或标记，并使用和单条翻译共用的客户端。见 [截图插件](../plugins/screenshot.md)。
 
-截图以 `native/screenshot` 安装状态独立门控，插件卡片打开 `ScreenshotPluginSettings`；`useIslandScreenshot` 将安装开关和快捷键偏好同步到 Rust `screenshot/runtime.rs`，关闭和卸载保留偏好。截图相关窗口前端通过动态导入按需加载，原生窗口首次创建使用就绪握手，空闲 30 秒释放。抓屏 worker 与 OCR 模型分别在空闲后释放重资源，未安装不预建窗口或预热驱动。`screenshot_capabilities` 与 `screenshot_start_task` 为长截图/录屏预留能力版本和统一入口，未实现时明确不可用。见 [资源与扩展规划](../plugins/screenshot-roadmap.md)。
+截图以 `native/screenshot` 安装状态独立门控，插件卡片打开 `ScreenshotPluginSettings`；`useIslandScreenshot` 将安装开关和快捷键偏好同步到 Rust `screenshot/runtime.rs`，关闭和卸载保留偏好。截图相关窗口前端通过动态导入按需加载；启用后预建并常驻隐藏的截图覆盖层（首次创建使用就绪握手），快捷键线程先用 GDI 冻结屏幕（`screenshot/frame.rs`）再显示覆盖层。OCR 模型空闲后释放，未安装不预建窗口。`screenshot_capabilities` 与 `screenshot_start_task` 为长截图/录屏预留能力版本和统一入口，未实现时明确不可用。见 [资源与扩展规划](../plugins/screenshot-roadmap.md)。
+
+长截图由原截图覆盖层直接开始。`win32/screenshot_region.rs` 从窗口区域减去物理选区，结束后还原；覆盖层保持全屏和置顶，不为滚动切换焦点或移动鼠标。`win32/scroll_input.rs` 观察选区滚轮（不转发或注入）并处理洞内右键取消。`windows/screenshot/ScreenshotScrollOverlay.tsx` 在洞外绘制指引、预览和四按钮。`screenshot/scroll_capture.rs` 采样选区像素并通过 `scroll_match` 双向配准；`document_*` 管理分块、导出和条带 OCR。完成直接复制到剪贴板，编辑或保存才打开 `screenshot-document`，复用按视口绘制的长图编辑器。`features/screenshot/scroll/` 收口长图 IPC、分块绘制和条带导出；翻译沿用既有配置、凭据和队列。
 
 - [data-storage.md](data-storage.md)：每项数据存在哪里、由哪个模块负责
 - [contracts.md](contracts.md)：对外契约清单（localStorage key、事件、命令与文件格式）

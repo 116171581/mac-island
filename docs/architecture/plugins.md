@@ -10,6 +10,8 @@ API v1 已实现为独立进程平台，协议见 [API](../plugins/api.md)。没
 
 前端 `features/plugins/` 提供类型化 IPC、共享快照与 manifest 设置行。额度和会话适配在 `features/agent-status/PluginQuotaRings.tsx`、`pluginSessions.ts`；消息在 `features/messages/PluginMessagesPanel.tsx` 和 `pluginNotifications.ts`。原有渲染组件继续负责视觉、列表和预览仲裁。
 
+独立包在安装时下载，在启用时启动，关闭后由宿主结束进程树。未安装时，宿主仍提供市场清单、安装状态和共享接入逻辑。内置插件的安装是开启随应用发布的能力。设备面板、护眼面板、下班倒计时面板和通用插件面板各自拆成按打开需求加载的前端资源。
+
 默认索引 `https://github.com/flyl1u/fly-island/releases/download/plugins-channel/plugins-index.json`；启用开发发布开关的构建先读取 FLY_ISLAND_PLUGINS_INDEX，再使用开发者模式的自定义索引。插件的可执行文件和 API schema 都经维护者 review；权限是声明，没有把普通进程称为沙箱。
 
 ## 内置时间与天气（2026-11-19）
@@ -21,7 +23,7 @@ Rust `weather/` 用已有 reqwest 异步请求固定 Open-Meteo 端点；城市�
 `plugins/eye-care/` 是独立护眼插件：`clock.rs` 管理单调时钟与一次推迟状态，`panel.rs` 输出宿主面板，`win32/` 只隔离空闲 / 全屏探测。0.2.0 多屏休息窗口由宿主 `src-tauri/src/eye_care` 与 `src/windows/eye-care` 按需创建，复用共享主题与控件。它只依赖插件 SDK 与 Windows API，不向主程序引入依赖；配置复用宿主插件设置，生命周期随启停和 stdin EOF 结束。详见 [护眼插件](../plugins/eye-care.md)。
 
 
-内置 `centeredClock` 插件复用市场安装/启用状态，在独立设置页管理显示格式；折叠岛只在没有更高优先级内容时将时钟居中显示。它不启动插件进程或访问网络。与 `clockWeather` 并装时，居中时钟显示期间代替原时间槽，天气与原偏好保留。细节见 [居中时钟](../plugins/centered-clock.md)。
+内置 `centeredClock` 插件复用市场安装/启用状态，在独立设置页管理显示格式；折叠岛只在没有更高优先级内容时将时钟居中显示。它不启动插件进程或访问网络。与 `clockWeather` 并装时，居中时钟显示期间代替原时间槽，天气与原偏好保留。2026-12-03 起下架：目录项带 `delisted`，市场只在已安装时显示它的卡片（`marketOrder.ts` 的 `listedMarketCards`）。细节见 [居中时钟](../plugins/centered-clock.md)。
 
 ## 正式市场包
 
