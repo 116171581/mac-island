@@ -76,6 +76,7 @@ pnpm tauri build                               # 生成 .app 与 .dmg
 本仓库从官方 v3.4.3 的提交 `f486962`（2026-11-28）移植而来，移植提交是本地历史的根
 `33f5b536`。原生层是替换实现（`src-tauri/src/win32/` → `src-tauri/src/mac/`），与官方历史
 没有共同祖先，不能直接 merge 或 rebase。仓库配置了只读的 `upstream` 指向官方仓库；
+**当前基线是官方 v3.6.1 的提交 `0fa15d81`**（2026-12-04 完成同步），
 同步官方更新的方法写在
 [`docs/macos.md`](docs/macos.md#官方基线与同步--upstream-baseline-and-syncing)。
 

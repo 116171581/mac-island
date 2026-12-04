@@ -81,7 +81,8 @@ restart the app.
 This port started from the official v3.4.3 commit `f486962` (2026-11-28) and landed as the local
 root commit `33f5b536`. The native layer is a replacement (`src-tauri/src/win32/` →
 `src-tauri/src/mac/`), so the histories share no ancestor and cannot be merged or rebased. The
-read-only `upstream` remote points at the official repository; how to sync is documented in
+read-only `upstream` remote points at the official repository, and **the current baseline is the
+official v3.6.1 commit `0fa15d81`** (synced on 2026-12-04); how to sync is documented in
 [`docs/macos.md`](docs/macos.md#官方基线与同步--upstream-baseline-and-syncing).
 
 ## License
